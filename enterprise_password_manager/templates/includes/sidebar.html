@@ -76,6 +76,12 @@
                 </a>
             </li>
             <li class="nav-item">
+                <a href="{% url 'admin_dashboard:reports' %}" class="nav-link {% if request.resolver_match.namespace == 'admin_dashboard' and 'report' in request.resolver_match.url_name %}active{% endif %}">
+                    <i class="bi bi-clipboard2-data"></i>
+                    <span class="sidebar-text">Informe Detallado</span>
+                </a>
+            </li>
+            <li class="nav-item">
                 <a href="{% url 'admin_dashboard:obsolete' %}" class="nav-link {% if request.resolver_match.namespace == 'admin_dashboard' and request.resolver_match.url_name == 'obsolete' %}active{% endif %}">
                     <i class="bi bi-shield-exclamation"></i>
                     <span class="sidebar-text">Gestionar Obsoletos</span>

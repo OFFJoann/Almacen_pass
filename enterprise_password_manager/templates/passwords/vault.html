@@ -16,18 +16,10 @@
         z-index: 2;
         box-shadow: inset 0 -1px 0 var(--bs-border-color);
     }
-    .folder-sidebar {
-        background: linear-gradient(180deg, var(--bs-tertiary-bg) 0%, var(--bs-body-bg) 150%);
-        position: sticky;
-        top: calc(72px + 1rem);
-    }
-    @media (min-width: 768px) {
-        .folder-col { flex: 0 0 420px !important; max-width: 420px !important; }
-    }
     .folder-sidebar-head {
         background: transparent;
         border-bottom: 1px solid var(--bs-border-color-translucent);
-        padding: .9rem 1rem !important;
+        padding: .8rem 1rem !important;
     }
     .folder-title-icon {
         width: 1.65rem;
@@ -48,109 +40,121 @@
         justify-content: center;
         border-radius: .5rem;
         background: transparent;
-        color: var(--sidebar-color);
+        color: var(--bs-secondary-color);
         transition: background-color .15s ease, color .15s ease;
     }
-    .folder-add:hover { background: var(--sidebar-hover); color: #fff; }
+    .folder-add:hover { background: var(--bs-primary-bg-subtle); color: var(--bs-primary); }
+    /* Barra horizontal de carpetas (chips) */
     .folder-tree {
         display: flex;
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        gap: .5rem;
+        padding: 0;
+    }
+    .folder-node {
+        flex: 0 1 auto;
+        display: flex;
         flex-direction: column;
-        gap: 2px;
-        max-height: min(52vh, 480px);
-        overflow-y: auto;
-        padding: .1rem .2rem;
+        gap: .4rem;
     }
-    .folder-tree::-webkit-scrollbar { width: 6px; height: 6px; }
-    .folder-tree::-webkit-scrollbar-thumb { background: var(--bs-border-color); border-radius: 3px; }
     .folder-row {
-        border-radius: .7rem;
-        padding: .1rem .2rem .1rem .15rem;
-        transition: background-color .15s ease;
-    }
-    .folder-row:hover { background-color: var(--bs-tertiary-bg); }
-    .folder-link {
-        flex: 1 1 auto;
         display: flex;
         align-items: center;
-        gap: .55rem;
+        gap: .1rem;
+        background-color: var(--bs-tertiary-bg);
+        border: 1px solid var(--bs-border-color);
+        border-radius: 9999px;
+        padding: 0 .35rem 0 0;
+        transition: background-color .15s ease, border-color .15s ease, box-shadow .15s ease;
+    }
+    .folder-row:hover {
+        background-color: var(--bs-secondary-bg);
+        border-color: var(--bs-primary);
+        box-shadow: 0 2px 8px rgba(0,0,0,.08);
+    }
+    .folder-link {
+        display: flex;
+        align-items: center;
+        gap: .5rem;
         min-width: 0;
-        padding: .42rem .6rem;
-        border-radius: .65rem;
+        padding: .4rem .75rem;
+        border-radius: 9999px;
         color: var(--bs-body-color);
         text-decoration: none;
-        font-size: .875rem;
+        font-size: .85rem;
         font-weight: 500;
-        transition: background-color .15s ease, color .15s ease, transform .12s ease, box-shadow .15s ease;
+        white-space: nowrap;
     }
-    .folder-link:hover {
-        color: var(--bs-body-color);
-        transform: translateX(2px);
-    }
+    .folder-link:hover { color: var(--bs-body-color); }
+    .folder-bar .folder-name { max-width: 200px; }
+    .folder-bar .folder-children .folder-name { max-width: 160px; }
     .folder-link.active {
-        background: rgba(13, 110, 253, 0.15);
-        color: var(--sidebar-active);
-        border-left: 3px solid var(--sidebar-active);
-        padding-left: .375rem;
+        background: var(--bs-primary);
+        color: #fff;
+        border-left: none;
+        padding-left: .75rem;
     }
     .folder-icon {
         flex: 0 0 auto;
-        width: 1.65rem;
-        height: 1.65rem;
+        width: 1.5rem;
+        height: 1.5rem;
         display: inline-flex;
         align-items: center;
         justify-content: center;
         border-radius: .5rem;
-        background-color: var(--bs-tertiary-bg);
+        background-color: var(--bs-body-bg);
         color: var(--bs-secondary-color);
-        font-size: .8rem;
-        transition: background-color .15s ease, color .15s ease, box-shadow .15s ease;
+        font-size: .78rem;
+        transition: background-color .15s ease, color .15s ease;
     }
     .folder-link.active .folder-icon {
-        background-color: rgba(13, 110, 253, 0.25);
-        color: var(--sidebar-active);
+        background-color: rgba(255, 255, 255, .22);
+        color: #fff;
     }
     .folder-count {
         flex: 0 0 auto;
-        background-color: var(--bs-tertiary-bg);
+        background-color: var(--bs-body-bg);
         color: var(--bs-secondary-color);
         border-radius: 50rem;
         padding: .1rem .5rem;
         font-size: .68rem;
         font-weight: 600;
-        transition: background-color .15s ease, color .15s ease;
     }
     .folder-link.active .folder-count {
-        background-color: var(--sidebar-active);
+        background-color: rgba(255, 255, 255, .25);
         color: #fff;
-        box-shadow: 0 2px 6px rgba(13, 110, 253, .4);
+        box-shadow: none;
     }
     .folder-children {
-        margin-left: .75rem;
-        padding-left: .45rem;
-        border-left: 1px dashed var(--bs-border-color);
         display: flex;
-        flex-direction: column;
-        gap: 2px;
-        padding-top: 2px;
+        flex-direction: row;
+        flex-wrap: wrap;
+        gap: .5rem;
+        margin-left: .9rem;
+        padding-left: .6rem;
+        border-left: 1px dashed var(--bs-border-color);
     }
     .folder-children.collapsed { display: none; }
     .folder-toggle {
         cursor: pointer;
         color: var(--bs-secondary-color);
         font-size: .72rem;
-        width: 1.1rem;
+        width: 1.25rem;
         text-align: center;
         flex: 0 0 auto;
+        padding-left: .4rem;
         transition: transform .2s ease;
         user-select: none;
     }
     .folder-toggle.open { transform: rotate(90deg); }
-    .folder-toggle-spacer { display: inline-block; width: 1.1rem; }
+    .folder-toggle-spacer { display: inline-block; width: 1.25rem; padding-left: .4rem; }
     .folder-actions {
         flex: 0 0 auto;
         display: inline-flex;
         align-items: center;
-        gap: .25rem;
+        gap: .15rem;
         opacity: 0;
         transition: opacity .15s ease;
     }
@@ -169,7 +173,7 @@
     }
     .folder-actions a:hover { color: var(--bs-primary); background-color: var(--bs-primary-bg-subtle); }
     .folder-actions a:last-child:hover { color: var(--bs-danger); background-color: var(--bs-danger-bg-subtle); }
-    .folder-empty { font-size: .8rem; margin: .75rem .4rem; }
+    .folder-empty { font-size: .8rem; margin: .5rem .4rem; }
     .folder-search { position: relative; }
     .folder-search > i {
         position: absolute;
@@ -180,7 +184,7 @@
         font-size: .8rem;
         pointer-events: none;
     }
-    .folder-search .form-control { padding-left: 2.1rem; border-radius: .6rem; }
+    .folder-search .form-control { padding-left: 2.1rem; border-radius: 9999px; min-width: 210px; }
     .tree-hidden { display: none !important; }
     .folder-open-anim > .folder-children { animation: tico-fade-down .18s ease; }
     @keyframes tico-fade-down {
@@ -217,10 +221,8 @@
     </div>
 </div>
 
-<div class="row g-4">
-    <div class="col-12 col-md-3 folder-col">
-        <div class="card shadow-sm border-0 rounded-4 folder-sidebar" data-tour="folder">
-            <div class="card-header folder-sidebar-head d-flex align-items-center justify-content-between">
+<div class="card shadow-sm border-0 rounded-4 folder-bar mb-3" data-tour="folder">
+            <div class="card-header folder-sidebar-head d-flex align-items-center justify-content-between flex-wrap gap-2">
                 <div class="d-flex align-items-center gap-2">
                     <span class="folder-title-icon"><i class="bi bi-folder-fill"></i></span>
                     <div>
@@ -228,14 +230,16 @@
                         <small class="text-muted">Organiza tu bóveda</small>
                     </div>
                 </div>
-                <a href="{% url 'passwords:folder_create' %}" class="btn btn-sm folder-add" title="Nueva carpeta"><i class="bi bi-folder-plus"></i></a>
+                <div class="d-flex align-items-center gap-2">
+                    <div class="folder-search">
+                        <i class="bi bi-search"></i>
+                        <input type="text" class="form-control" id="folderSearch" placeholder="Buscar carpetas...">
+                    </div>
+                    <a href="{% url 'passwords:folder_create' %}" class="btn btn-sm folder-add" title="Nueva carpeta"><i class="bi bi-folder-plus"></i></a>
+                </div>
             </div>
             <div class="card-body pt-3">
-                <div class="folder-search">
-                    <i class="bi bi-search"></i>
-                    <input type="text" class="form-control" id="folderSearch" placeholder="Buscar carpetas...">
-                </div>
-                <div class="folder-tree mt-2" id="vaultFolders">
+                <div class="folder-tree" id="vaultFolders">
                     <div class="folder-node">
                         <div class="folder-row d-flex align-items-center" id="vaultFoldersRoot">
                             <a href="{% url 'passwords:vault' %}"
@@ -250,9 +254,8 @@
                 </div>
             </div>
         </div>
-    </div>
 
-    <div class="col-md-9">
+<div>
         <div class="card shadow-sm">
             <div class="card-body">
                 <div class="row mb-3">
@@ -417,7 +420,6 @@
             </div>
         {% endif %}
     </div>
-</div>
 
 <div class="modal fade" id="moveFolderModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">

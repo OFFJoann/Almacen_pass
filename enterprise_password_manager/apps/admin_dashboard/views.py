@@ -23,6 +23,7 @@ from apps.secrets.models import Secret
 from apps.audit.models import AuditLog
 from apps.api_tokens.models import ApiToken
 from apps.admin_dashboard.forms import ApiTokenForm
+from apps.admin_dashboard.reports import build_report_data
 from django.conf import settings
 
 
@@ -643,3 +644,56 @@ def api_docs_view(request):
         'auth_token': auth_token,
         'operations': API_ENDPOINT_DOCS,
     })
+
+
+def _detailed_report_scope(request):
+    """Devuelve (users_qs, selected_group, days) según los filtros de la petición."""
+    group_id = request.GET.get('group', '').strip()
+    selected_group = None
+    users_qs = User.objects.all()
+    if group_id:
+        selected_group = get_object_or_404(Group, pk=group_id)
+        users_qs = users_qs.filter(custom_groups=selected_group)
+
+    try:
+        days = int(request.GET.get('days', 30))
+    except (TypeError, ValueError):
+        days = 30
+    days = max(1, min(days, 365))
+    return users_qs, selected_group, days
+
+
+@login_required
+def detailed_report(request):
+    if not request.user.can_manage_users():
+        raise PermissionDenied
+
+    users_qs, selected_group, days = _detailed_report_scope(request)
+    data = build_report_data(
+        users_qs, generated_by=request.user, group=selected_group, days=days,
+    )
+    context = dict(data)
+    context.update({
+        'groups': Group.objects.all().order_by('name'),
+        'selected_group': selected_group,
+    })
+    return render(request, 'admin_dashboard/report.html', context)
+
+
+@login_required
+def detailed_report_pdf(request):
+    if not request.user.can_manage_users():
+        raise PermissionDenied
+
+    from apps.admin_dashboard.pdf_report import build_pdf
+
+    users_qs, selected_group, days = _detailed_report_scope(request)
+    data = build_report_data(
+        users_qs, generated_by=request.user, group=selected_group, days=days,
+    )
+    pdf = build_pdf(data)
+
+    filename = f"informe-seguridad-{timezone.now().strftime('%Y%m%d-%H%M')}.pdf"
+    response = HttpResponse(pdf, content_type='application/pdf')
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    return response

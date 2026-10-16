@@ -16,4 +16,6 @@ urlpatterns = [
     path('api/', views.api_tokens_view, name='api_tokens'),
     path('api/<uuid:pk>/revoke/', views.api_token_revoke, name='api_token_revoke'),
     path('api/docs/', views.api_docs_view, name='api_docs'),
+    path('reports/', views.detailed_report, name='reports'),
+    path('reports/pdf/', views.detailed_report_pdf, name='reports_pdf'),
 ]

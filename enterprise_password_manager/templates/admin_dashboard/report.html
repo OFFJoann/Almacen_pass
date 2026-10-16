@@ -1,0 +1,354 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Informe Detallado - Seguridad Empresarial{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+    <div>
+        <h4 class="mb-1"><i class="bi bi-clipboard2-data"></i> Informe Detallado de Estado de Usuarios</h4>
+        <p class="text-muted mb-0">
+            Alcance: <strong>{{ scope_label }}</strong> ·
+            Generado: {{ generated_at|date:'d/m/Y H:i' }} ·
+            Por: {{ generated_by.email }}
+        </p>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="{% url 'admin_dashboard:dashboard' %}" class="btn btn-outline-secondary">
+            <i class="bi bi-arrow-left"></i> Volver
+        </a>
+        <a href="{% url 'admin_dashboard:reports_pdf' %}?group={{ selected_group.pk|default:'' }}&days={{ days }}"
+           class="btn btn-primary">
+            <i class="bi bi-file-earmark-pdf"></i> Descargar PDF
+        </a>
+    </div>
+</div>
+
+<form method="get" class="row g-2 align-items-end mb-4">
+    <div class="col-md-4">
+        <label class="form-label" for="group-filter">Filtrar por grupo</label>
+        <select class="form-select select2" id="group-filter" name="group" onchange="this.form.submit()">
+            <option value="">Todos los usuarios (nivel general)</option>
+            {% for g in groups %}
+                <option value="{{ g.pk }}" {% if selected_group.pk == g.pk %}selected{% endif %}>{{ g.name }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="col-md-3">
+        <label class="form-label" for="days-filter">Periodo de actividad (días)</label>
+        <select class="form-select" id="days-filter" name="days" onchange="this.form.submit()">
+            <option value="7" {% if days == 7 %}selected{% endif %}>7 días</option>
+            <option value="30" {% if days == 30 %}selected{% endif %}>30 días</option>
+            <option value="90" {% if days == 90 %}selected{% endif %}>90 días</option>
+            <option value="365" {% if days == 365 %}selected{% endif %}>365 días</option>
+        </select>
+    </div>
+    {% if selected_group %}
+    <div class="col-md-auto">
+        <a href="{% url 'admin_dashboard:reports' %}?days={{ days }}" class="btn btn-outline-secondary">Limpiar filtro</a>
+    </div>
+    {% endif %}
+</form>
+
+<div class="row g-3 mb-3">
+    <div class="col-6 col-md-3">
+        <div class="card border-primary shadow-sm h-100">
+            <div class="card-body">
+                <div class="d-flex justify-content-between">
+                    <div>
+                        <h6 class="card-title text-muted">Usuarios</h6>
+                        <h2 class="mb-0">{{ total_users }}</h2>
+                    </div>
+                    <div class="text-primary"><i class="bi bi-people-fill fs-1"></i></div>
+                </div>
+                <small class="text-muted">{{ active_users }} activos · {{ blocked_users }} bloqueados</small>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card border-info shadow-sm h-100">
+            <div class="card-body">
+                <div class="d-flex justify-content-between">
+                    <div>
+                        <h6 class="card-title text-muted">Con MFA</h6>
+                        <h2 class="mb-0">{{ users_with_mfa }}</h2>
+                    </div>
+                    <div class="text-info"><i class="bi bi-shield-check fs-1"></i></div>
+                </div>
+                <small class="text-muted">{{ mfa_percentage }}% · {{ mfa_missing_count }} sin MFA</small>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card border-{{ general_risk_color }} shadow-sm h-100">
+            <div class="card-body">
+                <div class="d-flex justify-content-between">
+                    <div>
+                        <h6 class="card-title text-muted">Riesgo General</h6>
+                        <h2 class="mb-0 text-{{ general_risk_color }}">{{ general_risk }}%</h2>
+                    </div>
+                    <div class="text-{{ general_risk_color }}"><i class="bi bi-shield-exclamation fs-1"></i></div>
+                </div>
+                <span class="badge bg-{{ general_risk_color }}">{{ general_risk_label }}</span>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card border-danger shadow-sm h-100">
+            <div class="card-body">
+                <div class="d-flex justify-content-between">
+                    <div>
+                        <h6 class="card-title text-muted">Dark Web</h6>
+                        <h2 class="mb-0 text-danger">{{ compromised_total }}</h2>
+                    </div>
+                    <div class="text-danger"><i class="bi bi-bug-fill fs-1"></i></div>
+                </div>
+                <small class="text-muted">contraseñas expuestas</small>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-3">
+        <div class="card shadow-sm h-100">
+            <div class="card-body">
+                <h6 class="card-title text-muted">Contraseñas</h6>
+                <h2 class="mb-0">{{ total_passwords }}</h2>
+                <small class="text-muted">{{ expired_total }} expiradas</small>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card shadow-sm h-100">
+            <div class="card-body">
+                <h6 class="card-title text-muted">Débiles</h6>
+                <h2 class="mb-0 text-warning">{{ weak_total }}</h2>
+                <small class="text-muted">contraseñas de baja fortaleza</small>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card shadow-sm h-100">
+            <div class="card-body">
+                <h6 class="card-title text-muted">Duplicadas</h6>
+                <h2 class="mb-0">{{ duplicate_users_count }}</h2>
+                <small class="text-muted">usuarios que reutilizan</small>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card border-{{ avg_robustness_color }} shadow-sm h-100">
+            <div class="card-body">
+                <h6 class="card-title text-muted">Robustez Promedio</h6>
+                <h2 class="mb-0 text-{{ avg_robustness_color }}">{{ avg_robustness }}%</h2>
+                <span class="badge bg-{{ avg_robustness_color }}">{{ avg_robustness_label }}</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="alert alert-danger mb-4">
+    <h6 class="alert-heading"><i class="bi bi-exclamation-triangle-fill"></i> Hallazgos principales</h6>
+    <ul class="mb-0">
+        {% if most_insecure %}
+        <li>
+            <strong>Usuario más inseguro:</strong> {{ most_insecure.user.email }}
+            ({{ most_insecure.user.full_name }}) — riesgo
+            <strong>{{ most_insecure.total_risk_score }}%</strong> ({{ most_insecure.risk_label }}),
+            {{ most_insecure.weak_passwords_count }} débiles,
+            {{ most_insecure.compromised_count }} comprometidas,
+            {% if most_insecure.has_duplicates %}con duplicadas{% else %}sin duplicadas{% endif %} y
+            {% if most_insecure.user.mfa_enabled %}con MFA{% else %}<strong>SIN MFA</strong>{% endif %}.
+        </li>
+        {% endif %}
+        {% if most_darkweb %}
+        <li>
+            <strong>Más contraseñas en Dark Web:</strong> {{ most_darkweb.user.email }}
+            ({{ most_darkweb.user.full_name }}) — <strong>{{ most_darkweb.compromised_count }}</strong> expuestas.
+        </li>
+        {% endif %}
+        {% if mfa_missing_count %}
+        <li><strong>Cobertura MFA:</strong> {{ mfa_missing_count }} de {{ total_users }} usuarios sin doble factor.</li>
+        {% endif %}
+        {% if duplicate_users_count %}
+        <li><strong>Contraseñas duplicadas:</strong> {{ duplicate_users_count }} usuarios reutilizan contraseñas.</li>
+        {% endif %}
+    </ul>
+</div>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h6 class="mb-0"><i class="bi bi-shield-exclamation"></i> Ranking de usuarios por riesgo</h6>
+        <span class="badge bg-secondary">{{ user_risks|length }} usuarios</span>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive" style="max-height: 480px; overflow-y: auto;">
+            <table class="table table-sm table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Usuario</th>
+                        <th>Rol</th>
+                        <th>Riesgo</th>
+                        <th>Robustez</th>
+                        <th>Débiles</th>
+                        <th>DarkWeb</th>
+                        <th>Duplic.</th>
+                        <th>MFA</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for r in user_risks %}
+                    <tr>
+                        <td><small>{{ r.user.email }}<br><span class="text-muted">{{ r.user.full_name }}</span></small></td>
+                        <td><small>{{ r.user.get_role_display }}</small></td>
+                        <td><span class="badge bg-{{ r.risk_color }}">{{ r.total_risk_score }}%</span></td>
+                        <td><small>{{ r.robustness_pct }}%</small></td>
+                        <td><small>{{ r.weak_passwords_count }}</small></td>
+                        <td>
+                            {% if r.compromised_count > 0 %}<span class="badge bg-danger">{{ r.compromised_count }}</span>
+                            {% else %}<small class="text-muted">0</small>{% endif %}
+                        </td>
+                        <td>{% if r.has_duplicates %}<i class="bi bi-check-circle-fill text-warning"></i>{% else %}<small class="text-muted">—</small>{% endif %}</td>
+                        <td>{% if r.user.mfa_enabled %}<i class="bi bi-shield-check text-success"></i>{% else %}<i class="bi bi-shield text-danger"></i>{% endif %}</td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="8" class="text-center text-muted py-3">Sin usuarios en el alcance seleccionado</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-lg-6">
+        <div class="card shadow-sm h-100">
+            <div class="card-header"><h6 class="mb-0"><i class="bi bi-bug-fill text-danger"></i> Usuarios con más contraseñas en Dark Web</h6></div>
+            <div class="card-body p-0">
+                <div class="table-responsive" style="max-height: 340px; overflow-y: auto;">
+                    <table class="table table-sm table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr><th>Usuario</th><th>Riesgo</th><th>Expuestas</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for r in darkweb_users %}
+                            <tr>
+                                <td><small>{{ r.user.email }}<br><span class="text-muted">{{ r.user.full_name }}</span></small></td>
+                                <td><span class="badge bg-{{ r.risk_color }}">{{ r.total_risk_score }}%</span></td>
+                                <td><span class="badge bg-danger">{{ r.compromised_count }}</span></td>
+                            </tr>
+                            {% empty %}
+                            <tr><td colspan="3" class="text-center text-muted py-3"><i class="bi bi-check-circle text-success"></i> Sin contraseñas expuestas</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="card shadow-sm h-100">
+            <div class="card-header"><h6 class="mb-0"><i class="bi bi-shield-x text-warning"></i> Usuarios sin doble factor (MFA)</h6></div>
+            <div class="card-body p-0">
+                <div class="table-responsive" style="max-height: 340px; overflow-y: auto;">
+                    <table class="table table-sm table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr><th>Usuario</th><th>Rol</th><th>Riesgo</th><th>Contraseñas</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for r in users_without_mfa %}
+                            <tr>
+                                <td><small>{{ r.user.email }}<br><span class="text-muted">{{ r.user.full_name }}</span></small></td>
+                                <td><small>{{ r.user.get_role_display }}</small></td>
+                                <td><span class="badge bg-{{ r.risk_color }}">{{ r.total_risk_score }}%</span></td>
+                                <td><small>{{ r.total_entries }}</small></td>
+                            </tr>
+                            {% empty %}
+                            <tr><td colspan="4" class="text-center text-muted py-3"><i class="bi bi-check-circle text-success"></i> Todos los usuarios tienen MFA</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-header"><h6 class="mb-0"><i class="bi bi-bug"></i> Contraseñas detectadas en filtraciones (Dark Web)</h6></div>
+    <div class="card-body p-0">
+        <div class="table-responsive" style="max-height: 360px; overflow-y: auto;">
+            <table class="table table-sm table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr><th>Registro</th><th>Propietario</th><th>Veces expuesta</th><th>Última verificación</th></tr>
+                </thead>
+                <tbody>
+                    {% for e in darkweb_entries %}
+                    <tr>
+                        <td><small>{{ e.name }}</small></td>
+                        <td><small>{{ e.vault.user.email }}<br><span class="text-muted">{{ e.vault.user.full_name }}</span></small></td>
+                        <td><span class="badge bg-danger">{{ e.compromised_count }}</span></td>
+                        <td><small class="text-muted">{{ e.compromised_checked_at|date:'d/m/Y H:i'|default:'—' }}</small></td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="4" class="text-center text-muted py-3"><i class="bi bi-check-circle text-success"></i> No se detectaron contraseñas en la dark web</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-lg-6">
+        <div class="card shadow-sm h-100">
+            <div class="card-header"><h6 class="mb-0"><i class="bi bi-copy text-warning"></i> Usuarios con contraseñas duplicadas</h6></div>
+            <div class="card-body p-0">
+                <div class="table-responsive" style="max-height: 320px; overflow-y: auto;">
+                    <table class="table table-sm table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr><th>Usuario</th><th>Riesgo</th><th>Contraseñas</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for r in duplicate_users %}
+                            <tr>
+                                <td><small>{{ r.user.email }}<br><span class="text-muted">{{ r.user.full_name }}</span></small></td>
+                                <td><span class="badge bg-{{ r.risk_color }}">{{ r.total_risk_score }}%</span></td>
+                                <td><small>{{ r.total_entries }}</small></td>
+                            </tr>
+                            {% empty %}
+                            <tr><td colspan="3" class="text-center text-muted py-3"><i class="bi bi-check-circle text-success"></i> Sin contraseñas duplicadas</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="card shadow-sm h-100">
+            <div class="card-header"><h6 class="mb-0"><i class="bi bi-fingerprint text-secondary"></i> Intentos de login fallidos ({{ days }} días)</h6></div>
+            <div class="card-body p-0">
+                <div class="table-responsive" style="max-height: 320px; overflow-y: auto;">
+                    <table class="table table-sm table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr><th>Usuario</th><th>Intentos fallidos</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for f in failed_by_user %}
+                            <tr>
+                                <td><small>{{ f.user__email }}<br><span class="text-muted">{{ f.user__full_name }}</span></small></td>
+                                <td><span class="badge bg-danger">{{ f.count }}</span></td>
+                            </tr>
+                            {% empty %}
+                            <tr><td colspan="2" class="text-center text-muted py-3"><i class="bi bi-check-circle text-success"></i> Sin intentos fallidos</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -25,7 +25,7 @@ services:
 
   web:
     build: .
-    command: gunicorn -c gunicorn.conf.py config.wsgi:application
+    command: sh -c "python manage.py collectstatic --noinput --clear && gunicorn -c gunicorn.conf.py config.wsgi:application"
     volumes:
       - .:/app
       - static_volume:/app/staticfiles
