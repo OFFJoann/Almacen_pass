@@ -133,6 +133,10 @@ class Group(models.Model):
         _('permitir exportación'), default=True,
         help_text=_('Si está desmarcado, los miembros del grupo no pueden exportar su bóveda ni sus secretos.')
     )
+    max_devices = models.PositiveSmallIntegerField(
+        _('límite de dispositivos'), default=0,
+        help_text=_('Número máximo de dispositivos aprobados por miembro. 0 = sin límite. Se aplica el valor más restrictivo entre los grupos del usuario.')
+    )
     created_at = models.DateTimeField(_('creado el'), default=timezone.now)
     updated_at = models.DateTimeField(_('actualizado el'), auto_now=True)
 
@@ -220,6 +224,57 @@ class ActiveSession(models.Model):
         return f'{self.user.email} - {self.ip_address}'
 
 
+class TrustedDevice(models.Model):
+    STATUS_PENDING = 'pending'
+    STATUS_APPROVED = 'approved'
+    STATUS_REJECTED = 'rejected'
+    STATUS_REVOKED = 'revoked'
+    STATUS_CHOICES = [
+        ('pending', _('Pendiente')),
+        ('approved', _('Aprobado')),
+        ('rejected', _('Rechazado')),
+        ('revoked', _('Revocado')),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='trusted_device_records')
+    device_id = models.CharField(_('identificador de dispositivo'), max_length=64)
+    status = models.CharField(
+        _('estado'), max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING
+    )
+    label = models.CharField(_('etiqueta'), max_length=150, blank=True, default='')
+    browser = models.CharField(_('navegador'), max_length=100, blank=True, default='')
+    os = models.CharField(_('sistema operativo'), max_length=100, blank=True, default='')
+    device_type = models.CharField(_('tipo de dispositivo'), max_length=50, blank=True, default='')
+    user_agent = models.TextField(_('agente de usuario'), blank=True, default='')
+    ip_address = models.GenericIPAddressField(_('dirección IP'), null=True, blank=True)
+    first_seen = models.DateTimeField(_('visto por primera vez'), default=timezone.now)
+    last_seen = models.DateTimeField(_('visto por última vez'), default=timezone.now)
+    reviewed_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='reviewed_devices'
+    )
+    reviewed_at = models.DateTimeField(_('revisado el'), null=True, blank=True)
+    review_note = models.CharField(_('nota de revisión'), max_length=255, blank=True, default='')
+
+    class Meta:
+        verbose_name = _('dispositivo de confianza')
+        verbose_name_plural = _('dispositivos de confianza')
+        ordering = ['-last_seen']
+        unique_together = [('user', 'device_id')]
+        indexes = [
+            models.Index(fields=['user', 'status']),
+            models.Index(fields=['status', '-last_seen']),
+        ]
+
+    def __str__(self):
+        return f'{self.user.email} - {self.label or self.device_id} ({self.status})'
+
+    @property
+    def is_approved(self):
+        return self.status == self.STATUS_APPROVED
+
+
 class IPGeoCache(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     ip_address = models.GenericIPAddressField(_('dirección IP'), unique=True)
@@ -243,10 +298,15 @@ def get_user_effective_policy(user):
     """Return the most restrictive policy across all groups the user belongs to."""
     groups = Group.objects.filter(members=user)
     if not groups:
-        return {'min_password_length': 8, 'trash_retention_days': 7, 'session_days': 7, 'allow_export': True}
+        return {
+            'min_password_length': 8, 'trash_retention_days': 7,
+            'session_days': 7, 'allow_export': True, 'max_devices': 0,
+        }
+    device_limits = [g.max_devices for g in groups if g.max_devices]
     return {
         'min_password_length': max(g.min_password_length for g in groups),
         'trash_retention_days': max(g.trash_retention_days for g in groups),
         'session_days': min(g.session_days for g in groups),
         'allow_export': all(g.allow_export for g in groups),
+        'max_devices': min(device_limits) if device_limits else 0,
     }

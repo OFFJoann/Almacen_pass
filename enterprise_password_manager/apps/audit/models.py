@@ -42,6 +42,10 @@ class AuditLog(models.Model):
         ('ACCOUNT_UNLOCKED', _('Cuenta desbloqueada')),
         ('SESSIONS_FORCE_CLOSED', _('Sesiones cerradas a la fuerza')),
         ('PASSWORD_RESET_BY_ADMIN', _('Contraseña restablecida por administrador')),
+        ('DEVICE_APPROVAL_REQUESTED', _('Acceso a dispositivo solicitado')),
+        ('DEVICE_APPROVED', _('Dispositivo aprobado')),
+        ('DEVICE_REJECTED', _('Dispositivo rechazado')),
+        ('DEVICE_REVOKED', _('Dispositivo revocado')),
     ]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)

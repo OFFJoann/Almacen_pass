@@ -1,0 +1,101 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block theme %}dark{% endblock %}
+{% block body_class %}auth-page{% endblock %}
+{% block title %}Dispositivo pendiente{% endblock %}
+
+{% block auth_content %}
+<div class="container">
+    <div class="row justify-content-center align-items-center min-vh-100">
+        <div class="col-md-6 col-lg-5">
+            <div class="text-center mb-4">
+                <img src="{% static 'img/logo.png' %}" alt="TICO BOX" class="auth-logo">
+                <h2 class="mt-2 auth-title">Tico Box</h2>
+            </div>
+            <div class="card auth-card border-0">
+                <div class="card-body p-4 p-md-5 text-center">
+                    {% if device.status == 'pending' %}
+                        <div class="mb-3 text-warning">
+                            <i class="bi bi-hourglass-split auth-icon text-warning"></i>
+                        </div>
+                        <h4 class="mb-2">Dispositivo en espera de aprobación</h4>
+                        <p class="text-muted mb-4">
+                            Por seguridad, un administrador debe autorizar el acceso desde este dispositivo.
+                            Esta página se actualizará automáticamente cuando sea aprobado.
+                        </p>
+                    {% elif device.status == 'rejected' %}
+                        <div class="mb-3 auth-icon text-danger">
+                            <i class="bi bi-shield-x"></i>
+                        </div>
+                        <h4 class="mb-2">Acceso rechazado</h4>
+                        <p class="text-muted mb-4">
+                            Un administrador rechazó el acceso desde este dispositivo.
+                            Contacta con el equipo de seguridad si crees que es un error.
+                        </p>
+                    {% elif device.status == 'revoked' %}
+                        <div class="mb-3 auth-icon text-danger">
+                            <i class="bi bi-shield-slash"></i>
+                        </div>
+                        <h4 class="mb-2">Acceso revocado</h4>
+                        <p class="text-muted mb-4">
+                            La autorización de este dispositivo fue revocada. Contacta con el equipo de seguridad.
+                        </p>
+                    {% endif %}
+
+                    <div class="text-start bg-body-tertiary rounded-3 p-3 mb-4">
+                        <div class="d-flex justify-content-between py-1">
+                            <span class="text-muted">Dispositivo</span>
+                            <span class="fw-semibold text-end">{{ device.label|default:"Desconocido" }}</span>
+                        </div>
+                        <div class="d-flex justify-content-between py-1">
+                            <span class="text-muted">Navegador / Sistema</span>
+                            <span class="fw-semibold text-end">{{ device.browser|default:"-" }}{% if device.os %} · {{ device.os }}{% endif %}</span>
+                        </div>
+                        <div class="d-flex justify-content-between py-1">
+                            <span class="text-muted">Dirección IP</span>
+                            <span class="fw-semibold text-end">{{ device.ip_address|default:"-" }}</span>
+                        </div>
+                        <div class="d-flex justify-content-between py-1">
+                            <span class="text-muted">Solicitado</span>
+                            <span class="fw-semibold text-end">{{ device.first_seen|date:"Y-m-d H:i" }}</span>
+                        </div>
+                        <div class="d-flex justify-content-between py-1">
+                            <span class="text-muted">Estado</span>
+                            <span class="fw-semibold text-end">{{ device.get_status_display }}</span>
+                        </div>
+                        {% if device_limit %}
+                        <div class="d-flex justify-content-between py-1">
+                            <span class="text-muted">Límite del grupo</span>
+                            <span class="fw-semibold text-end">{{ approved_devices }} / {{ device_limit }} dispositivo{{ device_limit|pluralize:'s' }}</span>
+                        </div>
+                        {% endif %}
+                    </div>
+
+                    {% if device.status == 'pending' %}
+                        <div class="d-flex align-items-center justify-content-center gap-2 text-muted small mb-4">
+                            <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                            Esperando la aprobación de un administrador…
+                        </div>
+                    {% endif %}
+
+                    <a href="{% url 'authentication:logout' %}" class="btn btn-outline-danger">
+                        <i class="bi bi-box-arrow-right"></i> Cerrar sesión
+                    </a>
+                </div>
+            </div>
+            <p class="text-center text-muted mt-3 mb-0">
+                <small>Si necesitas ayuda, contacta al administrador de tu organización.</small>
+            </p>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+{% if device.status == 'pending' %}
+<script>
+    setTimeout(function () { window.location.reload(); }, 15000);
+</script>
+{% endif %}
+{% endblock %}

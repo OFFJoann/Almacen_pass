@@ -99,6 +99,12 @@
                     <span class="sidebar-text">Usuarios</span>
                 </a>
             </li>
+            <li class="nav-item">
+                <a href="{% url 'admin_dashboard:devices' %}" class="nav-link {% if request.resolver_match.namespace == 'admin_dashboard' and request.resolver_match.url_name == 'devices' %}active{% endif %}">
+                    <i class="bi bi-laptop"></i>
+                    <span class="sidebar-text">Dispositivos</span>
+                </a>
+            </li>
             {% if user.is_superadmin %}
                 <li class="nav-item">
                     <a href="{% url 'users:group_list' %}" class="nav-link">

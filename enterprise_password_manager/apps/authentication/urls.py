@@ -7,6 +7,7 @@ urlpatterns = [
     path('login/', views.login_view, name='login'),
     path('logout/', views.logout_view, name='logout'),
     path('mfa/verify/', views.mfa_verify, name='mfa_verify'),
+    path('device/pending/', views.device_pending, name='device_pending'),
     path('mfa/setup/', views.setup_mfa, name='setup_mfa'),
     path('mfa/disable/', views.disable_mfa, name='disable_mfa'),
     path('force-password-change/', views.force_password_change_view, name='force_password_change'),

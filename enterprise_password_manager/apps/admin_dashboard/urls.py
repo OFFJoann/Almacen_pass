@@ -18,4 +18,6 @@ urlpatterns = [
     path('api/docs/', views.api_docs_view, name='api_docs'),
     path('reports/', views.detailed_report, name='reports'),
     path('reports/pdf/', views.detailed_report_pdf, name='reports_pdf'),
+    path('devices/', views.device_approvals, name='devices'),
+    path('devices/<uuid:pk>/<str:action>/', views.device_action, name='device_action'),
 ]

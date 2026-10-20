@@ -18,7 +18,7 @@
     {% block extra_css %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}">
-    {% if user.is_authenticated %}
+    {% if user.is_authenticated and not hide_app_shell %}
         {% include 'includes/sidebar.html' %}
         <div class="main-content" id="mainContent">
             {% include 'includes/navbar.html' %}

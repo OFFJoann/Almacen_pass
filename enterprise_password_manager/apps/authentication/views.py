@@ -23,7 +23,13 @@ from django.conf import settings
 from .forms import (LoginForm, MFAForm, MFASetupForm, PasswordResetRequestForm,
                     SetPasswordForm, EmergencyContactForm)
 from .utils import parse_user_agent, get_client_ip, user_has_active_session, mask_email
-from apps.users.models import User, LoginHistory, ActiveSession, get_user_effective_policy, LOCAL_LOGIN_LOCK_LIMIT
+from .device_access import (
+    approved_device_count,
+    device_limit_for_user,
+    register_login_device,
+    resolve_request_device,
+)
+from apps.users.models import User, LoginHistory, ActiveSession, TrustedDevice, get_user_effective_policy, LOCAL_LOGIN_LOCK_LIMIT
 from apps.audit.models import AuditLog
 from apps.mailer.services import notify_event, send_email, get_smtp_settings
 from rest_framework.authtoken.models import Token
@@ -101,6 +107,9 @@ def login_view(request):
             login(request, user)
             request.session.set_expiry(session_expiry)
 
+            device = register_login_device(request, user)
+            device_approved = device.status == TrustedDevice.STATUS_APPROVED
+
             ActiveSession.objects.filter(user=user).delete()
             ActiveSession.objects.create(
                 user=user,
@@ -111,6 +120,7 @@ def login_view(request):
                 os=parsed['os'],
                 device=parsed['device'],
                 is_mfa_verified=user.mfa_enabled,
+                is_trusted=device_approved,
                 last_activity=timezone.now(),
                 started_at=timezone.now(),
                 expires_at=timezone.now() + timezone.timedelta(seconds=session_expiry),
@@ -122,6 +132,9 @@ def login_view(request):
                 last_login_user_agent=user_agent,
                 failed_local_attempts=0,
             )
+
+            if not device_approved:
+                return redirect('authentication:device_pending')
 
             if user.can_manage_users() and not user.has_emergency_contact():
                 messages.info(request, _('Los administradores deben registrar un contacto de emergencia para poder recuperar su contraseña.'))
@@ -218,6 +231,9 @@ def mfa_verify(request):
                 request.session.set_expiry(session_expiry)
                 request.session['mfa_verified'] = True
 
+                device = register_login_device(request, user)
+                device_approved = device.status == TrustedDevice.STATUS_APPROVED
+
                 ActiveSession.objects.filter(user=user).delete()
                 ActiveSession.objects.create(
                     user=user,
@@ -228,6 +244,7 @@ def mfa_verify(request):
                     os=parsed['os'],
                     device=parsed['device'],
                     is_mfa_verified=True,
+                    is_trusted=device_approved,
                     last_activity=timezone.now(),
                     started_at=timezone.now(),
                     expires_at=timezone.now() + timezone.timedelta(seconds=session_expiry),
@@ -239,6 +256,9 @@ def mfa_verify(request):
 
                 del request.session['mfa_user_id']
                 del request.session['mfa_remember']
+
+                if not device_approved:
+                    return redirect('authentication:device_pending')
 
                 if user.force_password_change:
                     return redirect('authentication:force_password_change')
@@ -255,6 +275,19 @@ def mfa_verify(request):
         form = MFAForm()
 
     return render(request, 'authentication/mfa_verify.html', {'form': form})
+
+
+@login_required
+def device_pending(request):
+    device = resolve_request_device(request, request.user)
+    if device.status == TrustedDevice.STATUS_APPROVED:
+        return redirect('passwords:vault')
+    return render(request, 'authentication/device_pending.html', {
+        'device': device,
+        'device_limit': device_limit_for_user(request.user),
+        'approved_devices': approved_device_count(request.user),
+        'hide_app_shell': True,
+    })
 
 
 @login_required

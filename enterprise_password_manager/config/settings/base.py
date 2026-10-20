@@ -85,6 +85,7 @@ MIDDLEWARE = [
     'csp.middleware.CSPMiddleware',
     'apps.authentication.middleware.SecurityHeadersMiddleware',
     'apps.authentication.middleware.SessionSecurityMiddleware',
+    'apps.authentication.middleware.DeviceApprovalMiddleware',
     'apps.audit.middleware.AuditMiddleware',
     'apps.authentication.middleware.RequireLoginMiddleware',
     'apps.authentication.middleware.ForcePasswordChangeMiddleware',

@@ -7,6 +7,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.contrib.auth import logout
 from django.core import management
+from django.core.paginator import Paginator
 from django.shortcuts import render, redirect, get_object_or_404
 from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Q, Avg
@@ -17,13 +18,18 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_POST
 from datetime import timedelta
-from apps.users.models import User, Group, LoginHistory, ActiveSession
+from apps.users.models import User, Group, LoginHistory, ActiveSession, TrustedDevice
 from apps.passwords.models import PasswordEntry, Vault, Share
 from apps.secrets.models import Secret
 from apps.audit.models import AuditLog
 from apps.api_tokens.models import ApiToken
 from apps.admin_dashboard.forms import ApiTokenForm
 from apps.admin_dashboard.reports import build_report_data
+from apps.authentication.device_access import (
+    approve_device,
+    reject_device,
+    revoke_device,
+)
 from django.conf import settings
 
 
@@ -697,3 +703,120 @@ def detailed_report_pdf(request):
     response = HttpResponse(pdf, content_type='application/pdf')
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
     return response
+
+
+def _effective_max_devices(user):
+    """Límite de dispositivos usando los grupos ya precargados."""
+    limits = [g.max_devices for g in user.custom_groups.all() if g.max_devices]
+    return min(limits) if limits else 0
+
+
+@login_required
+def device_approvals(request):
+    if not request.user.can_manage_users():
+        raise PermissionDenied
+
+    raw_status = request.GET.get('status')
+    status = 'pending' if raw_status is None else raw_status.strip()
+    search = (request.GET.get('search') or '').strip()
+    group_id = (request.GET.get('group') or '').strip()
+
+    devices = TrustedDevice.objects.select_related(
+        'user', 'reviewed_by'
+    ).prefetch_related('user__custom_groups')
+
+    valid_statuses = dict(TrustedDevice.STATUS_CHOICES)
+    if status in valid_statuses:
+        devices = devices.filter(status=status)
+
+    if search:
+        devices = devices.filter(
+            Q(user__email__icontains=search)
+            | Q(user__full_name__icontains=search)
+            | Q(label__icontains=search)
+            | Q(ip_address__icontains=search)
+        )
+
+    if group_id:
+        devices = devices.filter(user__custom_groups__id=group_id).distinct()
+
+    devices = devices.order_by('-last_seen')
+
+    totals = {
+        row['status']: row['total']
+        for row in TrustedDevice.objects.values('status').annotate(total=Count('id'))
+    }
+
+    paginator = Paginator(devices, 25)
+    page_obj = paginator.get_page(request.GET.get('page'))
+
+    page_user_ids = [d.user_id for d in page_obj]
+    approved_counts = {
+        row['user_id']: row['total']
+        for row in TrustedDevice.objects.filter(
+            user_id__in=page_user_ids, status=TrustedDevice.STATUS_APPROVED
+        ).values('user_id').annotate(total=Count('id'))
+    }
+
+    for device in page_obj:
+        device.policy_limit = _effective_max_devices(device.user)
+        device.approved_count = approved_counts.get(device.user_id, 0)
+        device.at_limit = (
+            device.policy_limit > 0 and device.approved_count >= device.policy_limit
+        )
+
+    context = {
+        'page_obj': page_obj,
+        'devices': page_obj.object_list,
+        'groups': Group.objects.all().order_by('name'),
+        'status': status,
+        'search': search,
+        'group_id': group_id,
+        'status_choices': TrustedDevice.STATUS_CHOICES,
+        'total_devices': sum(totals.values()),
+        'pending_count': totals.get(TrustedDevice.STATUS_PENDING, 0),
+        'approved_total': totals.get(TrustedDevice.STATUS_APPROVED, 0),
+        'rejected_total': totals.get(TrustedDevice.STATUS_REJECTED, 0),
+        'revoked_total': totals.get(TrustedDevice.STATUS_REVOKED, 0),
+    }
+    return render(request, 'admin_dashboard/devices.html', context)
+
+
+@login_required
+@require_POST
+def device_action(request, pk, action):
+    if not request.user.can_manage_users():
+        raise PermissionDenied
+
+    device = get_object_or_404(TrustedDevice, pk=pk)
+    note = (request.POST.get('note') or '').strip()[:255]
+
+    if action == 'approve':
+        if device.user_id == request.user.id and not request.user.is_superadmin():
+            messages.error(
+                request,
+                _('No puedes aprobar tu propio dispositivo. Solicita la aprobación a otro administrador.'),
+            )
+        else:
+            ok, reason = approve_device(device, request.user, note)
+            if ok:
+                messages.success(
+                    request,
+                    _(f'Dispositivo de {device.user.email} aprobado correctamente.'),
+                )
+            else:
+                messages.error(request, reason)
+    elif action == 'reject':
+        reject_device(device, request.user, note)
+        messages.warning(
+            request, _(f'Dispositivo de {device.user.email} rechazado.')
+        )
+    elif action == 'revoke':
+        revoke_device(device, request.user, note)
+        messages.warning(
+            request, _(f'Acceso revocado para el dispositivo de {device.user.email}.')
+        )
+    else:
+        messages.error(request, _('Acción no válida.'))
+
+    return redirect('admin_dashboard:devices')

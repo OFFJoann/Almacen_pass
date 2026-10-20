@@ -5,7 +5,7 @@ from django.http import HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
-from .models import User, Group, GroupMembership, LoginHistory, ActiveSession
+from .models import User, Group, GroupMembership, LoginHistory, ActiveSession, TrustedDevice
 from .admin_forms import VaultTransferForm
 from .tasks import do_transfer
 
@@ -155,7 +155,7 @@ class UserAdmin(BaseUserAdmin):
 
 @admin.register(Group)
 class GroupAdmin(admin.ModelAdmin):
-    list_display = ['name', 'created_by', 'member_count', 'session_days', 'created_at']
+    list_display = ['name', 'created_by', 'member_count', 'session_days', 'max_devices', 'created_at']
     search_fields = ['name']
     readonly_fields = ['created_at']
 
@@ -184,3 +184,11 @@ class ActiveSessionAdmin(admin.ModelAdmin):
     list_display = ['user', 'ip_address', 'browser', 'last_activity', 'is_trusted']
     list_filter = ['is_trusted', 'is_mfa_verified']
     search_fields = ['user__email']
+
+
+@admin.register(TrustedDevice)
+class TrustedDeviceAdmin(admin.ModelAdmin):
+    list_display = ['user', 'label', 'status', 'ip_address', 'first_seen', 'last_seen']
+    list_filter = ['status']
+    search_fields = ['user__email', 'label', 'ip_address']
+    readonly_fields = ['first_seen', 'last_seen', 'reviewed_at']

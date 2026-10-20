@@ -13,8 +13,9 @@ from django.views.generic import UpdateView
 from urllib.parse import parse_qs
 from .models import SSOConfiguration, SSOLog
 from .forms import SSOConfigurationForm
-from apps.users.models import User, LoginHistory, ActiveSession
+from apps.users.models import User, LoginHistory, ActiveSession, TrustedDevice
 from apps.authentication.utils import parse_user_agent, get_client_ip, user_has_active_session
+from apps.authentication.device_access import register_login_device
 
 
 @login_required
@@ -271,12 +272,15 @@ def sso_callback(request):
 
         login(request, user, backend='django.contrib.auth.backends.ModelBackend')
         request.session['auth_method'] = 'sso'
+        device = register_login_device(request, user)
+        device_approved = device.status == TrustedDevice.STATUS_APPROVED
         ActiveSession.objects.update_or_create(
             user=user, session_key=request.session.session_key,
             defaults={
                 'ip_address': ip, 'user_agent': user_agent,
                 'browser': parsed['browser'], 'os': parsed['os'],
                 'device': parsed['device'],
+                'is_trusted': device_approved,
                 'expires_at': timezone.now() + timezone.timedelta(hours=1),
             }
         )
@@ -289,6 +293,9 @@ def sso_callback(request):
             success=True,
             ip_address=ip,
         )
+
+        if not device_approved:
+            return redirect('authentication:device_pending')
 
         if user.force_password_change:
             return redirect('authentication:force_password_change')

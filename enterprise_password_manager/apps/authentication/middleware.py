@@ -1,14 +1,15 @@
 import re
 from django.contrib.auth import logout
 from django.contrib import messages
-from django.http import HttpResponseRedirect
+from django.http import HttpResponseRedirect, JsonResponse
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django.conf import settings
-from apps.users.models import ActiveSession
+from apps.users.models import ActiveSession, TrustedDevice
 from apps.authentication.utils import parse_user_agent
+from apps.authentication.device_access import resolve_request_device, set_device_cookie
 
 
 PUBLIC_PREFIXES = (
@@ -82,6 +83,44 @@ class SessionSecurityMiddleware:
         return self.get_response(request)
 
 
+class DeviceApprovalMiddleware:
+    """Exige que el dispositivo desde el que se inicia sesión esté aprobado.
+
+    Los dispositivos nuevos quedan en estado pendiente y el usuario es
+    redirigido a una página de espera hasta que un administrador los apruebe.
+    Aplica tanto al login local como al SSO porque ambos crean la sesión y el
+    registro del dispositivo antes de continuar.
+    """
+
+    # El admin de Django y la API quedan fuera del bypass: si un usuario llega
+    # con una sesión web sin dispositivo aprobado, también se le bloquea ahí.
+    DEVICE_EXEMPT_PREFIXES = tuple(
+        prefix for prefix in PUBLIC_PREFIXES if prefix not in ('/admin/', '/api/')
+    )
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if request.user.is_authenticated:
+            device = resolve_request_device(request, request.user)
+            is_approved = device.status == TrustedDevice.STATUS_APPROVED
+            if not is_approved and not request.path.startswith(self.DEVICE_EXEMPT_PREFIXES):
+                if request.path.startswith('/api/'):
+                    response = JsonResponse(
+                        {
+                            'error': 'Dispositivo pendiente de aprobación por un administrador.',
+                            'code': 'device_pending',
+                        },
+                        status=403,
+                    )
+                else:
+                    response = HttpResponseRedirect(reverse('authentication:device_pending'))
+                return set_device_cookie(request, response)
+        response = self.get_response(request)
+        return set_device_cookie(request, response)
+
+
 class UpdateActivityMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response
@@ -123,6 +162,7 @@ class ForcePasswordChangeMiddleware:
                 reverse('authentication:force_password_change'),
                 reverse('authentication:logout'),
                 reverse('authentication:mfa_verify'),
+                reverse('authentication:device_pending'),
             )
             if path not in allowed:
                 return redirect('authentication:force_password_change')

@@ -130,7 +130,7 @@ class GroupForm(forms.ModelForm):
 
     class Meta:
         model = Group
-        fields = ('name', 'description', 'members', 'min_password_length', 'trash_retention_days', 'session_days', 'allow_export')
+        fields = ('name', 'description', 'members', 'min_password_length', 'trash_retention_days', 'session_days', 'allow_export', 'max_devices')
         widgets = {
             'name': forms.TextInput(attrs={'class': 'form-control'}),
             'description': forms.Textarea(attrs={'class': 'form-control', 'rows': 3}),
@@ -138,4 +138,5 @@ class GroupForm(forms.ModelForm):
             'trash_retention_days': forms.NumberInput(attrs={'class': 'form-control', 'min': 1, 'max': 365}),
             'session_days': forms.NumberInput(attrs={'class': 'form-control', 'min': 1, 'max': 365}),
             'allow_export': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+            'max_devices': forms.NumberInput(attrs={'class': 'form-control', 'min': 0, 'max': 50}),
         }
