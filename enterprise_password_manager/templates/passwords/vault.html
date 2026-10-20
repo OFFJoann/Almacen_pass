@@ -16,10 +16,18 @@
         z-index: 2;
         box-shadow: inset 0 -1px 0 var(--bs-border-color);
     }
+    .folder-bar {
+        background: linear-gradient(180deg,
+            color-mix(in srgb, var(--bs-primary) 6%, var(--bs-body-bg)) 0%,
+            var(--bs-body-bg) 100%);
+        border: 1px solid var(--bs-border-color-translucent);
+        box-shadow: 0 2px 12px -4px rgba(15, 25, 38, .10);
+        overflow: hidden;
+    }
     .folder-sidebar-head {
         background: transparent;
         border-bottom: 1px solid var(--bs-border-color-translucent);
-        padding: .8rem 1rem !important;
+        padding: .9rem 1rem !important;
     }
     .folder-title-icon {
         width: 1.65rem;
@@ -28,8 +36,8 @@
         align-items: center;
         justify-content: center;
         border-radius: .5rem;
-        background-color: var(--bs-tertiary-bg);
-        color: var(--bs-secondary-color);
+        background-color: var(--bs-primary-bg-subtle);
+        color: var(--bs-primary);
         font-size: .8rem;
     }
     .folder-add {
@@ -44,57 +52,53 @@
         transition: background-color .15s ease, color .15s ease;
     }
     .folder-add:hover { background: var(--bs-primary-bg-subtle); color: var(--bs-primary); }
-    /* Barra horizontal de carpetas (chips) */
+    /* Árbol de carpetas vertical (columna izquierda) */
     .folder-tree {
         display: flex;
-        flex-direction: row;
-        flex-wrap: wrap;
-        align-items: flex-start;
-        gap: .5rem;
+        flex-direction: column;
+        gap: .3rem;
         padding: 0;
     }
     .folder-node {
-        flex: 0 1 auto;
         display: flex;
         flex-direction: column;
-        gap: .4rem;
+        gap: .3rem;
+        min-width: 0;
     }
     .folder-row {
         display: flex;
         align-items: center;
         gap: .1rem;
-        background-color: var(--bs-tertiary-bg);
-        border: 1px solid var(--bs-border-color);
-        border-radius: 9999px;
-        padding: 0 .35rem 0 0;
-        transition: background-color .15s ease, border-color .15s ease, box-shadow .15s ease;
+        width: 100%;
+        background-color: transparent;
+        border: 1px solid transparent;
+        border-radius: .55rem;
+        padding: 0 .25rem 0 0;
+        transition: background-color .15s ease, border-color .15s ease;
     }
     .folder-row:hover {
-        background-color: var(--bs-secondary-bg);
-        border-color: var(--bs-primary);
-        box-shadow: 0 2px 8px rgba(0,0,0,.08);
+        background-color: color-mix(in srgb, var(--bs-primary) 9%, transparent);
+        border-color: transparent;
     }
     .folder-link {
         display: flex;
         align-items: center;
         gap: .5rem;
+        flex: 1 1 auto;
         min-width: 0;
-        padding: .4rem .75rem;
-        border-radius: 9999px;
+        padding: .45rem .5rem;
+        border-radius: .5rem;
         color: var(--bs-body-color);
         text-decoration: none;
         font-size: .85rem;
         font-weight: 500;
-        white-space: nowrap;
     }
     .folder-link:hover { color: var(--bs-body-color); }
-    .folder-bar .folder-name { max-width: 200px; }
-    .folder-bar .folder-children .folder-name { max-width: 160px; }
+    .folder-bar .folder-name { min-width: 0; }
     .folder-link.active {
         background: var(--bs-primary);
         color: #fff;
-        border-left: none;
-        padding-left: .75rem;
+        box-shadow: 0 2px 7px -2px color-mix(in srgb, var(--bs-primary) 55%, transparent);
     }
     .folder-icon {
         flex: 0 0 auto;
@@ -115,8 +119,8 @@
     }
     .folder-count {
         flex: 0 0 auto;
-        background-color: var(--bs-body-bg);
-        color: var(--bs-secondary-color);
+        background-color: color-mix(in srgb, var(--bs-primary) 10%, transparent);
+        color: var(--bs-primary);
         border-radius: 50rem;
         padding: .1rem .5rem;
         font-size: .68rem;
@@ -129,11 +133,10 @@
     }
     .folder-children {
         display: flex;
-        flex-direction: row;
-        flex-wrap: wrap;
-        gap: .5rem;
-        margin-left: .9rem;
-        padding-left: .6rem;
+        flex-direction: column;
+        gap: .3rem;
+        margin-left: .8rem;
+        padding-left: .7rem;
         border-left: 1px dashed var(--bs-border-color);
     }
     .folder-children.collapsed { display: none; }
@@ -174,7 +177,7 @@
     .folder-actions a:hover { color: var(--bs-primary); background-color: var(--bs-primary-bg-subtle); }
     .folder-actions a:last-child:hover { color: var(--bs-danger); background-color: var(--bs-danger-bg-subtle); }
     .folder-empty { font-size: .8rem; margin: .5rem .4rem; }
-    .folder-search { position: relative; }
+    .folder-search { position: relative; flex: 1 1 auto; min-width: 0; }
     .folder-search > i {
         position: absolute;
         left: .75rem;
@@ -184,7 +187,7 @@
         font-size: .8rem;
         pointer-events: none;
     }
-    .folder-search .form-control { padding-left: 2.1rem; border-radius: 9999px; min-width: 210px; }
+    .folder-search .form-control { padding-left: 2.1rem; border-radius: .55rem; min-width: 0; width: 100%; }
     .tree-hidden { display: none !important; }
     .folder-open-anim > .folder-children { animation: tico-fade-down .18s ease; }
     @keyframes tico-fade-down {
@@ -221,7 +224,9 @@
     </div>
 </div>
 
-<div class="card shadow-sm border-0 rounded-4 folder-bar mb-3" data-tour="folder">
+<div class="row g-4 align-items-start">
+    <div class="col-12 col-lg-3 folder-col">
+        <div class="card rounded-4 folder-bar" data-tour="folder">
             <div class="card-header folder-sidebar-head d-flex align-items-center justify-content-between flex-wrap gap-2">
                 <div class="d-flex align-items-center gap-2">
                     <span class="folder-title-icon"><i class="bi bi-folder-fill"></i></span>
@@ -230,7 +235,7 @@
                         <small class="text-muted">Organiza tu bóveda</small>
                     </div>
                 </div>
-                <div class="d-flex align-items-center gap-2">
+                <div class="d-flex align-items-center gap-2 flex-grow-1">
                     <div class="folder-search">
                         <i class="bi bi-search"></i>
                         <input type="text" class="form-control" id="folderSearch" placeholder="Buscar carpetas...">
@@ -254,8 +259,9 @@
                 </div>
             </div>
         </div>
+    </div>
 
-<div>
+    <div class="col-12 col-lg-9">
         <div class="card shadow-sm">
             <div class="card-body">
                 <div class="row mb-3">
@@ -420,6 +426,7 @@
             </div>
         {% endif %}
     </div>
+</div>
 
 <div class="modal fade" id="moveFolderModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
