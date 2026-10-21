@@ -1,7 +1,6 @@
 import uuid
 
 from django.conf import settings
-from django.db import IntegrityError
 from django.urls import reverse
 from django.utils import timezone
 
@@ -35,15 +34,63 @@ def ensure_device_id(request):
 def set_device_cookie(request, response):
     if not getattr(request, '_tico_set_device_cookie', False):
         return response
-    response.set_cookie(
-        DEVICE_COOKIE_NAME,
-        request._tico_device_id,
-        max_age=DEVICE_COOKIE_MAX_AGE,
-        httponly=True,
-        samesite='Lax',
-        secure=_cookie_secure(),
-    )
+    device_id = getattr(request, '_tico_device_id', None)
+    if device_id:
+        response.set_cookie(
+            DEVICE_COOKIE_NAME,
+            device_id,
+            max_age=DEVICE_COOKIE_MAX_AGE,
+            httponly=True,
+            samesite='Lax',
+            secure=_cookie_secure(),
+        )
+    request._tico_set_device_cookie = False
     return response
+
+
+def _ip_device_queryset(user, ip):
+    if not ip:
+        return TrustedDevice.objects.none()
+    return TrustedDevice.objects.filter(user=user, ip_address=ip)
+
+
+def _find_device_for_ip(user, ip):
+    """Busca un dispositivo ya registrado para esa IP (misma identidad).
+
+    Se prioriza uno aprobado, luego uno pendiente y finalmente el más reciente,
+    de modo que una IP ya conocida nunca genere una nueva solicitud pendiente.
+    """
+    qs = _ip_device_queryset(user, ip)
+    device = qs.filter(status=TrustedDevice.STATUS_APPROVED).order_by('-last_seen').first()
+    if device is not None:
+        return device
+    device = qs.filter(status=TrustedDevice.STATUS_PENDING).order_by('-last_seen').first()
+    if device is not None:
+        return device
+    return qs.order_by('-last_seen').first()
+
+
+def _consolidate_ip_device(user, ip, keeper):
+    """Elimina registros duplicados de la misma IP dejando solo el keeper.
+
+    Nunca se elimina un dispositivo aprobado si el keeper no lo está, para no
+    revocar accesos válidos por accidente.
+    """
+    if keeper is None or not ip:
+        return
+    qs = _ip_device_queryset(user, ip).exclude(pk=keeper.pk)
+    if keeper.status != TrustedDevice.STATUS_APPROVED:
+        qs = qs.exclude(status=TrustedDevice.STATUS_APPROVED)
+    qs.delete()
+
+
+def _adopt_device_cookie(request, device):
+    """Hace que la cookie del navegador apunte al registro existente."""
+    if not device.device_id:
+        return
+    request._tico_device_id = device.device_id
+    if request.COOKIES.get(DEVICE_COOKIE_NAME) != device.device_id:
+        request._tico_set_device_cookie = True
 
 
 def build_device_label(parsed):
@@ -98,10 +145,11 @@ def notify_admins_new_device(device):
 
 
 def register_login_device(request, user):
-    """Registra (o actualiza) el dispositivo del usuario tras un login correcto.
+    """Registra (o reutiliza) el dispositivo del usuario tras un login correcto.
 
-    Los superadministradores se autoaprueban para evitar un bloqueo total del
-    sistema; el resto queda pendiente hasta que un administrador lo apruebe.
+    La identidad del dispositivo es la cookie persistente; si el navegador no
+    la conserva, se usa la IP como respaldo para no duplicar solicitudes. Los
+    superadministradores se autoaprueban para evitar un bloqueo total.
     """
     device_id = ensure_device_id(request)
     parsed = parse_user_agent(request.META.get('HTTP_USER_AGENT', ''))
@@ -109,41 +157,55 @@ def register_login_device(request, user):
     now = timezone.now()
     label = build_device_label(parsed)
 
-    device, created = None, False
-    try:
-        device, created = TrustedDevice.objects.get_or_create(
+    cookie_id = request.COOKIES.get(DEVICE_COOKIE_NAME)
+    device = None
+    if cookie_id:
+        device = TrustedDevice.objects.filter(user=user, device_id=cookie_id).first()
+        if device is not None:
+            _consolidate_ip_device(user, device.ip_address, device)
+
+    if device is None:
+        device = _find_device_for_ip(user, ip)
+        if device is not None:
+            _consolidate_ip_device(user, ip, device)
+
+    created = device is None
+    if created:
+        device = TrustedDevice.objects.create(
             user=user,
             device_id=device_id,
-            defaults={
-                'status': TrustedDevice.STATUS_PENDING,
-                'label': label,
-                'browser': parsed.get('browser', ''),
-                'os': parsed.get('os', ''),
-                'device_type': parsed.get('device', ''),
-                'user_agent': request.META.get('HTTP_USER_AGENT', ''),
-                'ip_address': ip,
-                'first_seen': now,
-                'last_seen': now,
-            },
-        )
-    except IntegrityError:
-        device = TrustedDevice.objects.get(user=user, device_id=device_id)
-        created = False
-
-    if not created:
-        TrustedDevice.objects.filter(pk=device.pk).update(
+            status=TrustedDevice.STATUS_PENDING,
             label=label,
             browser=parsed.get('browser', ''),
             os=parsed.get('os', ''),
             device_type=parsed.get('device', ''),
             user_agent=request.META.get('HTTP_USER_AGENT', ''),
             ip_address=ip,
+            first_seen=now,
             last_seen=now,
         )
-        device.label = label
-        device.browser = parsed.get('browser', '')
-        device.os = parsed.get('os', '')
-        device.device_type = parsed.get('device', '')
+    else:
+        previous_id = device.device_id
+        if not device.device_id:
+            device.device_id = device_id
+        _adopt_device_cookie(request, device)
+
+        updates = {
+            'label': label,
+            'browser': parsed.get('browser', ''),
+            'os': parsed.get('os', ''),
+            'device_type': parsed.get('device', ''),
+            'user_agent': request.META.get('HTTP_USER_AGENT', ''),
+            'ip_address': ip,
+            'last_seen': now,
+        }
+        if device.device_id != previous_id:
+            updates['device_id'] = device.device_id
+        TrustedDevice.objects.filter(pk=device.pk).update(**updates)
+        device.label = updates['label']
+        device.browser = updates['browser']
+        device.os = updates['os']
+        device.device_type = updates['device_type']
         device.ip_address = ip
         device.last_seen = now
 
@@ -170,12 +232,30 @@ def register_login_device(request, user):
 
 
 def resolve_request_device(request, user):
-    """Devuelve el TrustedDevice de la petición, creándolo si es nuevo."""
+    """Devuelve el TrustedDevice de la petición sin duplicar solicitudes.
+
+    Primero intenta por cookie; si el navegador no la envía (o no coincide),
+    reutiliza el registro existente para la IP del usuario.
+    """
     device_id = request.COOKIES.get(DEVICE_COOKIE_NAME)
     if device_id:
         device = TrustedDevice.objects.filter(user=user, device_id=device_id).first()
         if device is not None:
+            _consolidate_ip_device(user, device.ip_address, device)
             return device
+
+    ip = get_client_ip(request)
+    device = _find_device_for_ip(user, ip)
+    if device is not None:
+        if not device.device_id:
+            device.device_id = ensure_device_id(request)
+            device.save(update_fields=['device_id'])
+        _adopt_device_cookie(request, device)
+        _consolidate_ip_device(user, ip, device)
+        TrustedDevice.objects.filter(pk=device.pk).update(last_seen=timezone.now())
+        device.last_seen = timezone.now()
+        return device
+
     return register_login_device(request, user)
 
 

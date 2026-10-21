@@ -28,6 +28,7 @@ from .device_access import (
     device_limit_for_user,
     register_login_device,
     resolve_request_device,
+    set_device_cookie,
 )
 from apps.users.models import User, LoginHistory, ActiveSession, TrustedDevice, get_user_effective_policy, LOCAL_LOGIN_LOCK_LIMIT
 from apps.audit.models import AuditLog
@@ -282,12 +283,13 @@ def device_pending(request):
     device = resolve_request_device(request, request.user)
     if device.status == TrustedDevice.STATUS_APPROVED:
         return redirect('passwords:vault')
-    return render(request, 'authentication/device_pending.html', {
+    response = render(request, 'authentication/device_pending.html', {
         'device': device,
         'device_limit': device_limit_for_user(request.user),
         'approved_devices': approved_device_count(request.user),
         'hide_app_shell': True,
     })
+    return set_device_cookie(request, response)
 
 
 @login_required
