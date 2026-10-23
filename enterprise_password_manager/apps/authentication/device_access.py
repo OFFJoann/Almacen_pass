@@ -61,6 +61,15 @@ def _consolidate_fingerprint_devices(user, fingerprint, keeper):
     TrustedDevice.objects.filter(user=user, fingerprint=fingerprint).exclude(pk=keeper.pk).delete()
 
 
+def _adopt_device_cookie(request, device):
+    """Hace que la cookie del navegador apunte al registro existente."""
+    if not device.device_id:
+        return
+    request._tico_device_id = device.device_id
+    if request.COOKIES.get(DEVICE_COOKIE_NAME) != device.device_id:
+        request._tico_set_device_cookie = True
+
+
 def get_device_fingerprint(request):
     """Genera una huella estable del navegador/entorno (sin usar IP)."""
     ua = request.META.get('HTTP_USER_AGENT', '')
