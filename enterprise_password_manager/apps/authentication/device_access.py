@@ -1,3 +1,4 @@
+import hashlib
 import uuid
 
 from django.conf import settings
@@ -48,49 +49,27 @@ def set_device_cookie(request, response):
     return response
 
 
-def _ip_device_queryset(user, ip):
-    if not ip:
-        return TrustedDevice.objects.none()
-    return TrustedDevice.objects.filter(user=user, ip_address=ip)
+def _find_device_for_fingerprint(user, fingerprint):
+    if not fingerprint:
+        return None
+    return TrustedDevice.objects.filter(user=user, fingerprint=fingerprint).order_by('-last_seen').first()
 
 
-def _find_device_for_ip(user, ip):
-    """Busca un dispositivo ya registrado para esa IP (misma identidad).
-
-    Se prioriza uno aprobado, luego uno pendiente y finalmente el más reciente,
-    de modo que una IP ya conocida nunca genere una nueva solicitud pendiente.
-    """
-    qs = _ip_device_queryset(user, ip)
-    device = qs.filter(status=TrustedDevice.STATUS_APPROVED).order_by('-last_seen').first()
-    if device is not None:
-        return device
-    device = qs.filter(status=TrustedDevice.STATUS_PENDING).order_by('-last_seen').first()
-    if device is not None:
-        return device
-    return qs.order_by('-last_seen').first()
-
-
-def _consolidate_ip_device(user, ip, keeper):
-    """Elimina registros duplicados de la misma IP dejando solo el keeper.
-
-    Nunca se elimina un dispositivo aprobado si el keeper no lo está, para no
-    revocar accesos válidos por accidente.
-    """
-    if keeper is None or not ip:
+def _consolidate_fingerprint_devices(user, fingerprint, keeper):
+    if not fingerprint or keeper is None:
         return
-    qs = _ip_device_queryset(user, ip).exclude(pk=keeper.pk)
-    if keeper.status != TrustedDevice.STATUS_APPROVED:
-        qs = qs.exclude(status=TrustedDevice.STATUS_APPROVED)
-    qs.delete()
+    TrustedDevice.objects.filter(user=user, fingerprint=fingerprint).exclude(pk=keeper.pk).delete()
 
 
-def _adopt_device_cookie(request, device):
-    """Hace que la cookie del navegador apunte al registro existente."""
-    if not device.device_id:
-        return
-    request._tico_device_id = device.device_id
-    if request.COOKIES.get(DEVICE_COOKIE_NAME) != device.device_id:
-        request._tico_set_device_cookie = True
+def get_device_fingerprint(request):
+    """Genera una huella estable del navegador/entorno (sin usar IP)."""
+    ua = request.META.get('HTTP_USER_AGENT', '')
+    accept_lang = request.META.get('HTTP_ACCEPT_LANGUAGE', '')
+    sec_ch_ua = request.META.get('HTTP_SEC_CH_UA', '')
+    sec_ch_ua_platform = request.META.get('HTTP_SEC_CH_UA_PLATFORM', '')
+    sec_ch_ua_mobile = request.META.get('HTTP_SEC_CH_UA_MOBILE', '')
+    raw = '|'.join([ua, accept_lang, sec_ch_ua, sec_ch_ua_platform, sec_ch_ua_mobile])
+    return hashlib.sha256(raw.encode('utf-8', errors='ignore')).hexdigest()
 
 
 def build_device_label(parsed):
@@ -145,35 +124,40 @@ def notify_admins_new_device(device):
 
 
 def register_login_device(request, user):
-    """Registra (o reutiliza) el dispositivo del usuario tras un login correcto.
+    """Registra o reutiliza el dispositivo tras un login correcto.
 
-    La identidad del dispositivo es la cookie persistente; si el navegador no
-    la conserva, se usa la IP como respaldo para no duplicar solicitudes. Los
-    superadministradores se autoaprueban para evitar un bloqueo total.
+    Usa una huella digital del navegador como identidad estable (funciona entre
+    redes). Si el navegador perdió la cookie, la huella permite reutilizar el
+    registro sin pedir aprobación de nuevo.
     """
     device_id = ensure_device_id(request)
     parsed = parse_user_agent(request.META.get('HTTP_USER_AGENT', ''))
     ip = get_client_ip(request)
     now = timezone.now()
     label = build_device_label(parsed)
+    fingerprint = get_device_fingerprint(request)
 
     cookie_id = request.COOKIES.get(DEVICE_COOKIE_NAME)
     device = None
     if cookie_id:
         device = TrustedDevice.objects.filter(user=user, device_id=cookie_id).first()
         if device is not None:
-            _consolidate_ip_device(user, device.ip_address, device)
+            _consolidate_fingerprint_devices(user, device.fingerprint or fingerprint, device)
 
-    if device is None:
-        device = _find_device_for_ip(user, ip)
+    if device is None and fingerprint:
+        device = _find_device_for_fingerprint(user, fingerprint)
         if device is not None:
-            _consolidate_ip_device(user, ip, device)
+            _consolidate_fingerprint_devices(user, fingerprint, device)
+
+    if device is None and not cookie_id and not fingerprint:
+        device = TrustedDevice.objects.filter(user=user).order_by('-last_seen').first()
 
     created = device is None
     if created:
         device = TrustedDevice.objects.create(
             user=user,
             device_id=device_id,
+            fingerprint=fingerprint,
             status=TrustedDevice.STATUS_PENDING,
             label=label,
             browser=parsed.get('browser', ''),
@@ -188,6 +172,8 @@ def register_login_device(request, user):
         previous_id = device.device_id
         if not device.device_id:
             device.device_id = device_id
+        if fingerprint and not device.fingerprint:
+            device.fingerprint = fingerprint
         _adopt_device_cookie(request, device)
 
         updates = {
@@ -199,6 +185,9 @@ def register_login_device(request, user):
             'ip_address': ip,
             'last_seen': now,
         }
+        if device.fingerprint != (fingerprint or ''):
+            updates['fingerprint'] = fingerprint
+            device.fingerprint = fingerprint
         if device.device_id != previous_id:
             updates['device_id'] = device.device_id
         TrustedDevice.objects.filter(pk=device.pk).update(**updates)
@@ -208,6 +197,7 @@ def register_login_device(request, user):
         device.device_type = updates['device_type']
         device.ip_address = ip
         device.last_seen = now
+        _consolidate_fingerprint_devices(user, device.fingerprint or fingerprint, device)
 
     if user.is_superadmin():
         if device.status != TrustedDevice.STATUS_APPROVED:
@@ -232,28 +222,31 @@ def register_login_device(request, user):
 
 
 def resolve_request_device(request, user):
-    """Devuelve el TrustedDevice de la petición sin duplicar solicitudes.
-
-    Primero intenta por cookie; si el navegador no la envía (o no coincide),
-    reutiliza el registro existente para la IP del usuario.
-    """
+    """Devuelve el TrustedDevice de la petición usando huella estable."""
     device_id = request.COOKIES.get(DEVICE_COOKIE_NAME)
     if device_id:
         device = TrustedDevice.objects.filter(user=user, device_id=device_id).first()
         if device is not None:
-            _consolidate_ip_device(user, device.ip_address, device)
+            fp = device.fingerprint or get_device_fingerprint(request)
+            _consolidate_fingerprint_devices(user, fp, device)
+            if not device.fingerprint and fp:
+                device.fingerprint = fp
+                TrustedDevice.objects.filter(pk=device.pk).update(fingerprint=fp)
             return device
 
-    ip = get_client_ip(request)
-    device = _find_device_for_ip(user, ip)
+    fp = get_device_fingerprint(request)
+    device = _find_device_for_fingerprint(user, fp)
     if device is not None:
         if not device.device_id:
             device.device_id = ensure_device_id(request)
             device.save(update_fields=['device_id'])
         _adopt_device_cookie(request, device)
-        _consolidate_ip_device(user, ip, device)
+        _consolidate_fingerprint_devices(user, fp or device.fingerprint, device)
         TrustedDevice.objects.filter(pk=device.pk).update(last_seen=timezone.now())
         device.last_seen = timezone.now()
+        if not device.fingerprint and fp:
+            device.fingerprint = fp
+            device.save(update_fields=['fingerprint'])
         return device
 
     return register_login_device(request, user)

@@ -223,7 +223,6 @@ class ActiveSession(models.Model):
     def __str__(self):
         return f'{self.user.email} - {self.ip_address}'
 
-
 class TrustedDevice(models.Model):
     STATUS_PENDING = 'pending'
     STATUS_APPROVED = 'approved'
@@ -237,8 +236,10 @@ class TrustedDevice(models.Model):
     ]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='trusted_device_records')
+    user = models.ForeignKey(User, on_delete=models.CASCADE,
+                             related_name='trusted_device_records')
     device_id = models.CharField(_('identificador de dispositivo'), max_length=64)
+    fingerprint = models.CharField(_('huella digital del dispositivo'), max_length=64, blank=True, default='', db_index=True)
     status = models.CharField(
         _('estado'), max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING
     )
@@ -265,6 +266,7 @@ class TrustedDevice(models.Model):
         indexes = [
             models.Index(fields=['user', 'status']),
             models.Index(fields=['status', '-last_seen']),
+            models.Index(fields=['user', 'fingerprint']),
         ]
 
     def __str__(self):
