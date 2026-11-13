@@ -59,6 +59,11 @@
         gap: .3rem;
         padding: 0;
     }
+    .folder-tree-scroll {
+        max-height: 420px;
+        overflow-y: auto;
+        padding-right: .25rem;
+    }
     .folder-node {
         display: flex;
         flex-direction: column;
@@ -244,7 +249,7 @@
                 </div>
             </div>
             <div class="card-body pt-3">
-                <div class="folder-tree" id="vaultFolders">
+                <div class="folder-tree {% if folder_flat|length > 10 %}folder-tree-scroll{% endif %}" id="vaultFolders">
                     <div class="folder-node">
                         <div class="folder-row d-flex align-items-center" id="vaultFoldersRoot">
                             <a href="{% url 'passwords:vault' %}"
@@ -447,6 +452,31 @@
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
                 <button type="button" class="btn btn-primary" id="moveFolderConfirm">Mover</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="moveFolderParentModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title"><i class="bi bi-folder-symlink"></i> Mover carpeta</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <label class="form-label">Carpeta destino (padre)</label>
+                <select class="form-select" id="moveFolderParentSelect">
+                    <option value="">Sin carpeta (raíz)</option>
+                    {% for item in folder_flat %}
+                        <option value="{{ item.folder.id }}">{{ item.prefix }}{{ item.folder.name }}</option>
+                    {% endfor %}
+                </select>
+                <input type="hidden" id="moveFolderParentId" value="">
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+                <button type="button" class="btn btn-primary" id="moveFolderParentConfirm">Mover</button>
             </div>
         </div>
     </div>
@@ -663,6 +693,61 @@
                 form.after(err);
             });
     }
+
+    // ---------- Mover carpeta a otra carpeta ----------
+    function collectDescendantIds(folderId) {
+        const node = document.querySelector('.folder-row[data-id="' + folderId + '"]');
+        const container = node ? node.closest('.folder-node') : null;
+        const ids = [];
+        if (container) {
+            container.querySelectorAll('.folder-row[data-id]').forEach(function (r) {
+                const id = r.getAttribute('data-id');
+                if (id && id !== folderId) ids.push(id);
+            });
+        }
+        return ids;
+    }
+    function openMoveFolderModal(btn) {
+        const id = btn.getAttribute('data-id');
+        const currentParent = btn.getAttribute('data-parent') || '';
+        const select = document.getElementById('moveFolderParentSelect');
+        const prohibited = new Set([id].concat(collectDescendantIds(id)));
+        Array.prototype.forEach.call(select.options, function (opt) {
+            if (!opt.value) { opt.hidden = false; opt.disabled = false; return; }
+            const isProhibited = prohibited.has(opt.value);
+            opt.hidden = isProhibited;
+            opt.disabled = isProhibited;
+        });
+        select.value = currentParent;
+        document.getElementById('moveFolderParentId').value = id;
+        new bootstrap.Modal(document.getElementById('moveFolderParentModal')).show();
+    }
+    (function () {
+        const btn = document.getElementById('moveFolderParentConfirm');
+        if (!btn) return;
+        btn.addEventListener('click', function () {
+            const folderId = document.getElementById('moveFolderParentId').value;
+            const parentId = document.getElementById('moveFolderParentSelect').value;
+            const csrf = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+            fetch('/vault/folders/' + folderId + '/move/', {
+                method: 'POST',
+                headers: { 'X-CSRFToken': csrf, 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: 'parent=' + encodeURIComponent(parentId)
+            })
+            .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+            .then(function (res) {
+                const m = bootstrap.Modal.getInstance(document.getElementById('moveFolderParentModal'));
+                if (m) m.hide();
+                if (res.ok) {
+                    showToast('Carpeta movida', 'success');
+                    location.reload();
+                } else {
+                    showToast(res.d.error || 'No se pudo mover', 'danger');
+                }
+            })
+            .catch(function () { showToast('Error de red', 'danger'); });
+        });
+    })();
 
     // ---------- Búsqueda de carpetas (filtro en cliente) ----------
     (function () {

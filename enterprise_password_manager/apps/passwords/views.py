@@ -1614,7 +1614,10 @@ def folder_create(request):
 @require_POST
 def folder_rename(request, pk):
     folder = get_object_or_404(Folder, pk=pk, user=request.user)
-    form = FolderForm(request.POST, instance=folder, user=request.user)
+    data = request.POST.copy()
+    if 'parent' not in data:
+        data['parent'] = str(folder.parent_id) if folder.parent_id else ''
+    form = FolderForm(data, instance=folder, user=request.user)
     if form.is_valid():
         form.save()
         return JsonResponse({'ok': True, 'name': form.cleaned_data['name']})
@@ -1624,6 +1627,34 @@ def folder_rename(request, pk):
             msg = errors[0]
             break
     return JsonResponse({'ok': False, 'error': msg}, status=400)
+
+
+@login_required
+@require_POST
+def folder_move(request, pk):
+    folder = get_object_or_404(Folder, pk=pk, user=request.user)
+    parent_id = (request.POST.get('parent') or '').strip()
+    if parent_id == '':
+        folder.parent = None
+    else:
+        try:
+            parent = Folder.objects.get(pk=parent_id, user=request.user)
+        except (Folder.DoesNotExist, ValueError):
+            return JsonResponse({'ok': False, 'error': 'Carpeta destino no válida'}, status=400)
+        if parent.pk == folder.pk:
+            return JsonResponse({'ok': False, 'error': 'No se puede mover a sí misma'}, status=400)
+        # Evitar ciclos: el destino no puede ser un descendiente de la carpeta
+        descendants = set()
+        stack = list(folder.children.all())
+        while stack:
+            node = stack.pop()
+            descendants.add(node.pk)
+            stack.extend(node.children.all())
+        if parent.pk in descendants:
+            return JsonResponse({'ok': False, 'error': 'No se puede mover a una de sus subcarpetas'}, status=400)
+        folder.parent = parent
+    folder.save()
+    return JsonResponse({'ok': True, 'name': folder.name})
 
 
 @login_required

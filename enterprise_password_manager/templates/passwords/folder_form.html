@@ -83,7 +83,7 @@
     }
 
     function submitRename(row, form, btn, label, input, err) {
-        const pk = row.querySelector('a[title="Eliminar"]').getAttribute('href').split('/').filter(Boolean).pop();
+        const pk = row.getAttribute('data-folder-id');
         const csrf = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
         if (err.parentNode) err.remove();
         fetch("{% url 'passwords:folder_rename' '00000000-0000-0000-0000-000000000000' %}".replace('00000000-0000-0000-0000-000000000000', pk), {

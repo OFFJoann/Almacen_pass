@@ -34,6 +34,7 @@ urlpatterns = [
     path('entry/<uuid:pk>/mark-obsolete/', views.entry_mark_obsolete, name='entry_mark_obsolete'),
     path('folders/create/', views.folder_create, name='folder_create'),
     path('folders/<uuid:pk>/rename/', views.folder_rename, name='folder_rename'),
+    path('folders/<uuid:pk>/move/', views.folder_move, name='folder_move'),
     path('folders/<uuid:pk>/delete/', views.folder_delete, name='folder_delete'),
     path('categories/create/', views.category_create, name='category_create'),
     path('categories/<uuid:pk>/rename/', views.category_rename, name='category_rename'),

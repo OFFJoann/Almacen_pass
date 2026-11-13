@@ -12,6 +12,7 @@
       </a>
       <div class="folder-actions d-flex align-items-center gap-1">
         <a href="#" title="Renombrar" onclick="renameFolder(this); return false;"><i class="bi bi-pencil"></i></a>
+        <a href="#" title="Mover carpeta" data-id="{{ node.folder.id }}" data-parent="{{ node.folder.parent_id|default:'' }}" onclick="openMoveFolderModal(this); return false;"><i class="bi bi-folder-symlink"></i></a>
         <a href="{% url 'passwords:folder_create' %}?parent={{ node.folder.id }}" title="Nueva subcarpeta"><i class="bi bi-folder-plus"></i></a>
         <a href="{% url 'passwords:folder_delete' node.folder.id %}" title="Eliminar carpeta"><i class="bi bi-trash"></i></a>
       </div>
