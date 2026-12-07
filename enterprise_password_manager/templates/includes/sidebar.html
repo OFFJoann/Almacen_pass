@@ -113,12 +113,6 @@
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a href="{% url 'admin_dashboard:backup' %}" class="nav-link {% if request.resolver_match.namespace == 'admin_dashboard' and request.resolver_match.url_name == 'backup' %}active{% endif %}">
-                        <i class="bi bi-hdd-stack"></i>
-                        <span class="sidebar-text">Copia de Seguridad</span>
-                    </a>
-                </li>
-                <li class="nav-item">
                     <a href="{% url 'audit:log_list' %}" class="nav-link">
                         <i class="bi bi-journal-text"></i>
                         <span class="sidebar-text">Registros de Auditoría</span>

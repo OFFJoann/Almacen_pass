@@ -24,7 +24,8 @@ from .models import (
     SharedPassword, folder_tree_for_user, flatten_folder_tree,
 )
 from .forms import (PasswordEntryForm, FolderForm, CategoryForm, TagForm,
-                     ShareForm, ShareRequestForm, ImportForm, ExportForm)
+                     ShareForm, ShareRequestForm, TransferOwnershipForm,
+                     ImportForm, ExportForm)
 from .encryption import generate_password, generate_passphrase, calculate_entropy, password_strength, strength_percentage
 from apps.mailer.services import domain_from_url
 from urllib.parse import urlparse
@@ -407,9 +408,127 @@ def entry_edit(request, pk):
 
 
 @login_required
+def entry_transfer_owner(request, pk):
+    """Transfiere la propiedad de un registro a otro usuario activo.
+
+    Solo el dueño actual puede realizar la transferencia. Al confirmarla:
+      - El registro pasa a la bóveda del nuevo dueño.
+      - Se limpian carpeta, categoría y etiquetas (pertenecen al dueño anterior).
+      - Se revocan todas las comparticiones activas y se cancelan las
+        solicitudes pendientes.
+    """
+    entry = get_object_or_404(
+        PasswordEntry, pk=pk, vault__user=request.user,
+        is_deleted=False, is_obsolete=False,
+    )
+    is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+
+    def render_partial(form_obj):
+        return render_to_string(
+            'passwords/includes/transfer_owner_form_partial.html',
+            {'form': form_obj, 'entry': entry},
+            request=request,
+        )
+
+    if request.method == 'POST':
+        form = TransferOwnershipForm(request.POST, user=request.user, entry=entry)
+        if form.is_valid():
+            target_user = form.cleaned_data['target_user']
+            old_owner = request.user
+            now = timezone.now()
+
+            # Revocar accesos compartidos y cancelar solicitudes pendientes.
+            Share.objects.filter(entry=entry, is_revoked=False).update(
+                is_revoked=True, revoked_at=now,
+            )
+            ShareRequest.objects.filter(entry=entry, status='pending').update(
+                status='cancelled', responded_by=old_owner, responded_at=now,
+            )
+
+            # Mover el registro a la bóveda del nuevo dueño.
+            target_vault, _created = Vault.objects.get_or_create(user=target_user)
+            entry.vault = target_vault
+            entry.folder = None
+            entry.category = None
+            entry.save(update_fields=['vault', 'folder', 'category', 'updated_at'])
+            entry.tags.clear()
+
+            from apps.audit.models import AuditLog
+            AuditLog.objects.create(
+                user=old_owner,
+                action='PASSWORD_TRANSFERRED',
+                details=(
+                    f'Ownership transferred: {entry.name} '
+                    f'from {old_owner.email} to {target_user.email}'
+                ),
+                result='success',
+                ip_address=request.META.get('REMOTE_ADDR', ''),
+            )
+
+            Notification.objects.create(
+                user=target_user,
+                title=_('Registro transferido a tu bóveda'),
+                message=_('%(owner)s te transfirió la propiedad del registro «%(entry)s».')
+                         % {'owner': old_owner.full_name or old_owner.email,
+                            'entry': entry.name},
+                notification_type='success',
+                action_url=reverse('passwords:detail', kwargs={'pk': entry.pk}),
+            )
+
+            from apps.mailer.tasks import notify_event_task
+            notify_event_task.delay('password_shared', {
+                'compartido_por': old_owner.email,
+                'compartido_con': target_user.email,
+                'nombre_servicio': entry.name,
+                'url': entry.url or '/',
+            }, recipients=[target_user.email])
+
+            messages.success(
+                request,
+                _('El registro «%(entry)s» ahora pertenece a %(user)s.')
+                % {'entry': entry.name, 'user': target_user.email},
+            )
+            if is_ajax:
+                return JsonResponse({'status': 'ok', 'message': _('Propiedad transferida exitosamente.')})
+            return redirect('passwords:vault')
+
+        if is_ajax:
+            return JsonResponse({'status': 'error', 'html': render_partial(form)})
+    else:
+        form = TransferOwnershipForm(user=request.user, entry=entry)
+        if is_ajax:
+            return HttpResponse(render_partial(form), content_type='text/html')
+
+    return render(request, 'passwords/entry_transfer_owner.html', {
+        'form': form,
+        'entry': entry,
+    })
+
+
+@login_required
 def entry_detail(request, pk):
     entry = get_object_or_404(_accessible_entries(request.user), pk=pk)
+    context = _entry_view_context(request, entry)
+    # Petición AJAX desde "Mi Bóveda": devolver solo el contenido para el modal.
+    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+        return render(request, 'passwords/includes/entry_view_partial.html', context)
+    return render(request, 'passwords/entry_detail.html', context)
 
+
+@login_required
+def entry_view_modal(request, pk):
+    """Devuelve únicamente el contenido de solo lectura para el modal «Ver»."""
+    entry = get_object_or_404(_accessible_entries(request.user), pk=pk)
+    return render(
+        request,
+        'passwords/includes/entry_view_partial.html',
+        _entry_view_context(request, entry),
+    )
+
+
+def _entry_view_context(request, entry):
+    """Construye el contexto de visualización de un registro y registra el
+    acceso (última consulta, contador y log de compartición)."""
     share = Share.objects.filter(
         entry=entry, is_revoked=False
     ).filter(
@@ -450,7 +569,7 @@ def entry_detail(request, pk):
             entry=entry, status='pending'
         ).select_related('requested_by', 'target_user')
 
-    return render(request, 'passwords/entry_detail.html', {
+    return {
         'entry': entry,
         'username': entry.get_username(),
         'password': raw_password,
@@ -462,7 +581,7 @@ def entry_detail(request, pk):
         'password_history': password_history,
         'password_strength': strength,
         'strength_pct': pct,
-    })
+    }
 
 
 @login_required

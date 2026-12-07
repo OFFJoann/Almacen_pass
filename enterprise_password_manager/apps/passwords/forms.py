@@ -141,6 +141,34 @@ class ShareForm(forms.ModelForm):
         return cleaned_data
 
 
+class TransferOwnershipForm(forms.Form):
+    target_user = forms.ModelChoiceField(
+        label=_('Nuevo propietario'),
+        queryset=User.objects.none(),
+        widget=forms.Select(attrs={'class': 'form-control select2'}),
+        help_text=_('El registro pasará a la bóveda del usuario seleccionado.'),
+    )
+
+    def __init__(self, *args, user=None, entry=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+        self.entry = entry
+        if user:
+            self.fields['target_user'].queryset = User.objects.filter(
+                is_active=True
+            ).exclude(pk=user.pk).order_by('email')
+
+    def clean_target_user(self):
+        target = self.cleaned_data.get('target_user')
+        if target is None:
+            return target
+        if self.user and target.pk == self.user.pk:
+            raise forms.ValidationError(_('No puedes transferir el registro a ti mismo.'))
+        if not target.is_active:
+            raise forms.ValidationError(_('El usuario seleccionado no está activo.'))
+        return target
+
+
 class ShareRequestForm(forms.Form):
     target_user = forms.ModelChoiceField(
         label=_('Compartir con'),

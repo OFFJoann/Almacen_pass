@@ -51,6 +51,7 @@
                             </a>
                         {% endif %}
                         {% if not user_share %}
+                            <a href="{% url 'passwords:entry_transfer_owner' entry.pk %}" class="btn btn-outline-success btn-sm" title="Cambiar de propietario"><i class="bi bi-arrow-left-right"></i></a>
                             <form method="post" id="obsolete-entry-{{ entry.pk }}" action="{% url 'passwords:entry_mark_obsolete' entry.pk %}" class="d-inline">
                                 {% csrf_token %}
                                 <button type="button" class="btn btn-outline-warning btn-sm" title="Marcar como obsoleta" onclick="ticoConfirm('¿Marcar esta contraseña como obsoleta? Se moverá al módulo de obsoletos y no podrá eliminarse sin permiso de un administrador.', 'obsolete-entry-{{ entry.pk }}')"><i class="bi bi-shield-exclamation"></i></button>

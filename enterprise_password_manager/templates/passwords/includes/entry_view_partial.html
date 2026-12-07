@@ -1,0 +1,107 @@
+{% load i18n %}
+<div class="entry-view">
+    <div class="d-flex justify-content-between align-items-start mb-3">
+        <div>
+            <h5 class="mb-1"><i class="bi bi-key"></i> {{ entry.name }}</h5>
+            <div class="d-flex flex-wrap gap-1">
+                {% if entry.is_favorite %}
+                    <span class="badge bg-warning text-dark"><i class="bi bi-star-fill"></i> Favorita</span>
+                {% endif %}
+                <span class="badge bg-{% if entry.sensitivity == 'low' %}success{% elif entry.sensitivity == 'medium' %}warning text-dark{% elif entry.sensitivity == 'high' %}danger{% else %}dark{% endif %}">
+                    {{ entry.get_sensitivity_display }}
+                </span>
+                {% if entry.is_compromised %}
+                    <span class="badge bg-danger" title="Expuesta en filtraciones">DarkWeb</span>
+                {% endif %}
+                {% if entry.folder %}
+                    <span class="badge bg-secondary"><i class="bi bi-folder"></i> {{ entry.folder.name }}</span>
+                {% endif %}
+                {% if entry.category %}
+                    <span class="badge bg-secondary"><i class="bi bi-tag"></i> {{ entry.category.name }}</span>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="mb-3">
+        <label class="text-muted small d-block">URL</label>
+        {% if entry.url %}
+            <div class="d-flex align-items-center gap-2">
+                <a href="{{ entry.url }}" target="_blank" rel="noopener" class="text-break">{{ entry.url }}</a>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-clipboard="{{ entry.url }}" title="Copiar URL">
+                    <i class="bi bi-clipboard"></i>
+                </button>
+            </div>
+        {% else %}
+            <span class="text-muted">-</span>
+        {% endif %}
+    </div>
+
+    <div class="mb-3">
+        <label class="text-muted small d-block">Usuario</label>
+        <div class="d-flex align-items-center gap-2">
+            <span class="font-monospace">{{ username|default:'-' }}</span>
+            {% if username %}
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-clipboard="{{ username }}" title="Copiar usuario">
+                    <i class="bi bi-clipboard"></i>
+                </button>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="mb-3">
+        <label class="text-muted small d-block">Contraseña</label>
+        <div class="d-flex align-items-center gap-2 mb-2">
+            <span class="font-monospace" id="viewPasswordField">********</span>
+            <span id="viewPasswordValue" class="d-none">{{ password }}</span>
+            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="viewTogglePassword()" title="Mostrar / ocultar">
+                <i class="bi bi-eye" id="viewPasswordEye"></i>
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-clipboard="{{ password }}" title="Copiar contraseña">
+                <i class="bi bi-clipboard"></i>
+            </button>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+            <div class="progress flex-grow-1" style="height: 8px;">
+                <div class="progress-bar bg-{{ password_strength.color }}" role="progressbar"
+                     style="width: {{ strength_pct }}%"></div>
+            </div>
+            <small class="text-{{ password_strength.color }} fw-semibold" style="min-width: 80px;">
+                {{ password_strength.label }} ({{ password_strength.entropy }} bits)
+            </small>
+        </div>
+    </div>
+
+    <div class="mb-3">
+        <label class="text-muted small d-block">Notas</label>
+        <div class="text-break">{{ notes|linebreaks|default:'-' }}</div>
+    </div>
+
+    {% if entry.has_totp %}
+        <div class="mb-3">
+            <label class="text-muted small d-block">Código MFA (TOTP)</label>
+            <div class="d-flex align-items-center gap-2">
+                <span class="font-monospace fs-4 fw-bold" id="viewTotpCode">{{ entry.get_current_totp }}</span>
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="viewRefreshTotp('{{ entry.pk }}')" title="Actualizar">
+                    <i class="bi bi-arrow-clockwise"></i>
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="viewCopyTotp()" title="Copiar">
+                    <i class="bi bi-clipboard"></i>
+                </button>
+            </div>
+        </div>
+    {% endif %}
+
+    <div class="row text-muted small mt-3">
+        <div class="col-6 col-md-3">Creado: {{ entry.created_at|date:'Y-m-d H:i' }}</div>
+        <div class="col-6 col-md-3">Actualizado: {{ entry.updated_at|date:'Y-m-d H:i' }}</div>
+        <div class="col-6 col-md-3">Versión: {{ entry.version }}</div>
+        <div class="col-6 col-md-3">Accesos: {{ entry.access_count }}</div>
+    </div>
+
+    <div class="d-flex justify-content-between align-items-center mt-4">
+        <a href="{% url 'passwords:detail' entry.pk %}" class="btn btn-sm btn-outline-secondary">
+            <i class="bi bi-box-arrow-up-right"></i> Abrir página completa
+        </a>
+    </div>
+</div>

@@ -60,7 +60,10 @@
         padding: 0;
     }
     .folder-tree-scroll {
-        max-height: 420px;
+        /* Altura fija equivalente a 15 carpetas (aunque haya menos);
+           al superar 15 se activa el scroll interno. */
+        height: calc(15 * 2.85rem);
+        max-height: calc(15 * 2.85rem);
         overflow-y: auto;
         padding-right: .25rem;
     }
@@ -249,7 +252,7 @@
                 </div>
             </div>
             <div class="card-body pt-3">
-                <div class="folder-tree {% if folder_flat|length > 10 %}folder-tree-scroll{% endif %}" id="vaultFolders">
+                <div class="folder-tree folder-tree-scroll" id="vaultFolders">
                     <div class="folder-node">
                         <div class="folder-row d-flex align-items-center" id="vaultFoldersRoot">
                             <a href="{% url 'passwords:vault' %}"
@@ -396,7 +399,7 @@
                             <tbody>
                                 {% for share in shared_entries %}
                                     <tr>
-                                        <td><a href="{% url 'passwords:detail' share.entry.pk %}">{{ share.entry.name }}</a></td>
+                                        <td><a href="{% url 'passwords:detail' share.entry.pk %}" title="Ver registro" onclick="openViewModal('{{ share.entry.pk }}'); return false;">{{ share.entry.name }}</a></td>
                                         <td>{{ share.shared_by.email }}</td>
                                         <td><span class="badge bg-info">{{ share.get_permission_display }}</span></td>
                                         <td>
@@ -411,7 +414,7 @@
                                         <td>
                                             <div class="row-actions">
                                                 <div class="btn-group btn-group-sm">
-                                                    <a href="{% url 'passwords:detail' share.entry.pk %}" class="btn btn-outline-primary" title="Ver"><i class="bi bi-eye"></i></a>
+                                                    <button type="button" class="btn btn-outline-primary" title="Ver" onclick="openViewModal('{{ share.entry.pk }}')"><i class="bi bi-eye"></i></button>
                                                     {% if share.permission == 'write' %}
                                                         <a href="{% url 'passwords:entry_edit' share.entry.pk %}" class="btn btn-outline-secondary" title="Editar"><i class="bi bi-pencil"></i></a>
                                                     {% elif share.permission == 'reshare' %}
@@ -557,6 +560,36 @@
             <div class="modal-body" id="shareEntryModalBody"></div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="transferEntryModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title"><i class="bi bi-arrow-left-right"></i> Cambiar de propietario</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body" id="transferEntryModalBody"></div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="viewEntryModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title"><i class="bi bi-eye"></i> Ver registro</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body" id="viewEntryModalBody"></div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
             </div>
         </div>
     </div>
@@ -1064,6 +1097,67 @@
     }
     function openShareModal(pk, name) {
         loadModalForm('shareEntryModal', 'shareEntryModalBody', "{% url 'passwords:vault' %}" + 'entry/' + pk + '/share/');
+    }
+    function openTransferModal(pk, name) {
+        loadModalForm(
+            'transferEntryModal',
+            'transferEntryModalBody',
+            "{% url 'passwords:vault' %}" + 'entry/' + pk + '/transfer-owner/',
+            '¿Cambiar de propietario «' + name + '»? Se revocarán los accesos compartidos y no se puede deshacer.'
+        );
+    }
+
+    // ---------- Modal "Ver" (solo lectura) ----------
+    function openViewModal(pk) {
+        var body = document.getElementById('viewEntryModalBody');
+        if (!body) return;
+        body.innerHTML = '<div class="text-center py-4"><i class="bi bi-arrow-repeat spin"></i> Cargando…</div>';
+        new bootstrap.Modal(document.getElementById('viewEntryModal')).show();
+        fetch("{% url 'passwords:vault' %}" + 'entry/' + pk + '/view/', {
+            headers: { 'X-Requested-With': 'XMLHttpRequest' }
+        })
+            .then(function (r) { return r.text(); })
+            .then(function (html) {
+                // Salvaguarda: nunca incrustar una página completa dentro del modal.
+                if (/<html[\s>]/i.test(html) || /<body[\s>]/i.test(html)) {
+                    body.innerHTML = '<div class="alert alert-warning mb-0">' +
+                        'No se pudo cargar la vista del registro. Recarga la página e inténtalo de nuevo.' +
+                        '</div>';
+                    return;
+                }
+                body.innerHTML = html;
+            })
+            .catch(function () {
+                body.innerHTML = '<div class="alert alert-danger mb-0">No se pudo cargar el registro.</div>';
+            });
+    }
+    function viewTogglePassword() {
+        var field = document.getElementById('viewPasswordField');
+        var real = document.getElementById('viewPasswordValue');
+        var eye = document.getElementById('viewPasswordEye');
+        if (!field || !real) return;
+        var shown = field.getAttribute('data-shown') === '1';
+        field.textContent = shown ? '********' : real.textContent;
+        field.setAttribute('data-shown', shown ? '0' : '1');
+        if (eye) eye.className = shown ? 'bi bi-eye' : 'bi bi-eye-slash';
+    }
+    function viewRefreshTotp(pk) {
+        fetch("{% url 'passwords:vault' %}" + 'entry/' + pk + '/totp/current/')
+            .then(function (r) { return r.json(); })
+            .then(function (data) {
+                var el = document.getElementById('viewTotpCode');
+                if (el) el.textContent = data.code || '------';
+            })
+            .catch(function () {});
+    }
+    function viewCopyTotp() {
+        var el = document.getElementById('viewTotpCode');
+        if (!el) return;
+        copyToClipboard(el.textContent.trim()).then(function () {
+            showToast('Código MFA copiado', 'success');
+        }).catch(function () {
+            showToast('No se pudo copiar', 'danger');
+        });
     }
 
     // ---------- Filtros combinables (URL) ----------

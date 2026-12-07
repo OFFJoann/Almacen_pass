@@ -17,6 +17,7 @@ class AuditLog(models.Model):
         ('PASSWORD_IMPORTED', _('Contraseña importada')),
         ('PASSWORD_EXPORTED', _('Contraseña exportada')),
         ('PASSWORD_SHARED', _('Contraseña compartida')),
+        ('PASSWORD_TRANSFERRED', _('Propiedad de contraseña transferida')),
         ('SHARE_REVOKED', _('Compartición revocada')),
         ('USER_CREATED', _('Usuario creado')),
         ('USER_EDITED', _('Usuario editado')),
