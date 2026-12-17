@@ -1,6 +1,7 @@
 ﻿import json
 import csv
 import io
+import logging
 import uuid
 import secrets as _secrets
 from collections import Counter
@@ -29,6 +30,9 @@ from .forms import (PasswordEntryForm, FolderForm, CategoryForm, TagForm,
 from .encryption import generate_password, generate_passphrase, calculate_entropy, password_strength, strength_percentage
 from apps.mailer.services import domain_from_url
 from urllib.parse import urlparse
+
+
+logger = logging.getLogger('apps.passwords')
 
 
 _STRENGTH_COLORS = {
@@ -1405,6 +1409,10 @@ def import_passwords(request):
                     ),
                 )
             except Exception as e:
+                logger.exception(
+                    'Error al importar contraseñas (origen=%s, usuario=%s)',
+                    source, request.user.email,
+                )
                 messages.error(request, _(f'Error al importar: {str(e)}'))
 
             return redirect('passwords:vault')

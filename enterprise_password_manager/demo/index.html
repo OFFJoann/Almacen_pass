@@ -1,0 +1,1377 @@
+<!DOCTYPE html>
+<html lang="es" data-bs-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="csrf-token" content="demo">
+  <title>Mi Bóveda - Administrador de Contraseñas</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="./assets/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
+  <link href="./assets/css/epm.css" rel="stylesheet">
+  <link rel="icon" type="image/png" href="./assets/img/logo.png">
+  <style>
+    /* Demo-only helpers (no backend) */
+    .demo-ribbon {
+      background: #fff3cd;
+      color: #7a5b00;
+      border-bottom: 1px solid #ffe69c;
+      padding: .45rem 1rem;
+      font-size: .8rem;
+      font-weight: 600;
+      text-align: center;
+    }
+    .vault-scroll { max-height: 520px; overflow-y: auto; }
+    .vault-scroll .table thead th { position: sticky; top: 0; background: var(--bs-body-bg); z-index: 2; box-shadow: inset 0 -1px 0 var(--bs-border-color); }
+    .folder-bar { background: linear-gradient(180deg, color-mix(in srgb, var(--bs-primary) 6%, var(--bs-body-bg)) 0%, var(--bs-body-bg) 100%); border: 1px solid var(--bs-border-color-translucent); box-shadow: 0 2px 12px -4px rgba(15, 25, 38, .10); overflow: hidden; }
+    .folder-sidebar-head { background: transparent; border-bottom: 1px solid var(--bs-border-color-translucent); padding: .9rem 1rem !important; }
+    .folder-title-icon { width: 1.65rem; height: 1.65rem; display: inline-flex; align-items: center; justify-content: center; border-radius: .5rem; background-color: var(--bs-primary-bg-subtle); color: var(--bs-primary); font-size: .8rem; }
+    .folder-add { width: 2rem; height: 2rem; display: inline-flex; align-items: center; justify-content: center; border-radius: .5rem; background: transparent; color: var(--bs-secondary-color); }
+    .folder-add:hover { background: var(--bs-primary-bg-subtle); color: var(--bs-primary); }
+    .folder-tree { display: flex; flex-direction: column; gap: .3rem; padding: 0; }
+    .folder-tree-scroll { height: calc(15 * 2.85rem); max-height: calc(15 * 2.85rem); overflow-y: auto; padding-right: .25rem; }
+    .folder-node { display: flex; flex-direction: column; gap: .3rem; min-width: 0; }
+    .folder-row { display: flex; align-items: center; gap: .1rem; width: 100%; background-color: transparent; border: 1px solid transparent; border-radius: .55rem; padding: 0 .25rem 0 0; }
+    .folder-row:hover { background-color: color-mix(in srgb, var(--bs-primary) 9%, transparent); }
+    .folder-link { display: flex; align-items: center; gap: .5rem; flex: 1 1 auto; min-width: 0; padding: .45rem .5rem; border-radius: .5rem; color: var(--bs-body-color); text-decoration: none; font-size: .85rem; font-weight: 500; }
+    .folder-link:hover { color: var(--bs-body-color); }
+    .folder-link.active { background: var(--bs-primary); color: #fff; box-shadow: 0 2px 7px -2px color-mix(in srgb, var(--bs-primary) 55%, transparent); }
+    .folder-icon { flex: 0 0 auto; width: 1.5rem; height: 1.5rem; display: inline-flex; align-items: center; justify-content: center; border-radius: .5rem; background-color: var(--bs-body-bg); color: var(--bs-secondary-color); font-size: .78rem; }
+    .folder-link.active .folder-icon { background-color: rgba(255,255,255,.22); color: #fff; }
+    .folder-count { flex: 0 0 auto; background-color: color-mix(in srgb, var(--bs-primary) 10%, transparent); color: var(--bs-primary); border-radius: 50rem; padding: .1rem .5rem; font-size: .68rem; font-weight: 600; }
+    .folder-link.active .folder-count { background-color: rgba(255,255,255,.25); color:#fff; box-shadow:none; }
+    .folder-search { position: relative; flex: 1 1 120px; min-width: 0; max-width: 100%; }
+    .folder-search .bi-search { position: absolute; left: .75rem; top: 50%; transform: translateY(-50%); color: #94a3b8; font-size: .85rem; pointer-events: none; }
+    .folder-search .form-control { padding-left: 2.2rem; min-width: 0; }
+    .row-actions { display: inline-flex; align-items: center; gap: .25rem; flex-wrap: nowrap; white-space: nowrap; }
+    .vault-row.selected { background-color: var(--bs-primary-bg-subtle); }
+    .pwd-mask { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .demo-empty { padding: 3rem 1rem; text-align: center; color: var(--bs-secondary-color); }
+    .view-label { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #7a8694; margin-bottom: .25rem; }
+    .view-value { font-size: .95rem; color: var(--bs-body-color); word-break: break-word; }
+    .view-value.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .view-block { padding: .85rem 0; border-bottom: 1px solid var(--bs-border-color); }
+    .view-block:last-child { border-bottom: 0; }
+    .stat-card { background: var(--bs-body-bg); border: 1px solid var(--bs-border-color); border-radius: 14px; padding: 1rem 1.1rem; display:flex; align-items:center; gap:1rem; }
+    .stat-icon { width: 42px; height: 42px; border-radius: 12px; display:inline-flex; align-items:center; justify-content:center; font-size:1.1rem; }
+    .stat-label { font-size:.78rem; color: var(--bs-secondary-color); margin-bottom:.15rem; }
+    .stat-value { font-size:1.45rem; font-weight:700; line-height:1; color:var(--bs-body-color); }
+    .admin-muted { color: var(--bs-secondary-color); font-size: .85rem; }
+    .toast-container { z-index: 1090; }
+  </style>
+</head>
+<body>
+  <!-- Sidebar (real structure) -->
+  <nav class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <a href="#" class="text-decoration-none" onclick="showMainView('vault'); return false;">
+        <img src="./assets/img/logo.png" alt="TICO BOX" class="sidebar-logo">
+        <span class="sidebar-text">TICO BOX</span>
+      </a>
+      <button class="btn btn-sm btn-outline-secondary d-lg-none" onclick="toggleSidebar()">
+        <i class="bi bi-x-lg"></i>
+      </button>
+    </div>
+    <div class="sidebar-user">
+      <div class="sidebar-text">
+        <small class="text-muted d-block">demo@ticobox.local</small>
+      </div>
+    </div>
+    <ul class="sidebar-nav">
+      <li class="nav-item">
+        <a href="#" class="nav-link" data-demo-view="dashboard" onclick="showMainView('dashboard', this); return false;">
+          <i class="bi bi-speedometer2"></i>
+          <span class="sidebar-text">Centro de Seguridad</span>
+        </a>
+      </li>
+      <li class="nav-item">
+        <a href="#" class="nav-link active" data-demo-view="vault" onclick="showMainView('vault', this); return false;">
+          <i class="bi bi-key-fill"></i>
+          <span class="sidebar-text">Mi Bóveda</span>
+        </a>
+      </li>
+      <li class="nav-item">
+        <a href="#" class="nav-link" data-demo-view="shared" onclick="showMainView('shared', this); return false;">
+          <i class="bi bi-share"></i>
+          <span class="sidebar-text">Compartidas</span>
+        </a>
+      </li>
+      <li class="nav-item">
+        <a href="#" class="nav-link" data-demo-view="trash" onclick="showMainView('trash', this); return false;">
+          <i class="bi bi-trash-fill"></i>
+          <span class="sidebar-text">Papelera</span>
+        </a>
+      </li>
+      <li class="nav-item">
+        <a href="#" class="nav-link" data-demo-view="obsolete" onclick="showMainView('obsolete', this); return false;">
+          <i class="bi bi-exclamation-triangle-fill"></i>
+          <span class="sidebar-text">Obsoletos</span>
+        </a>
+      </li>
+      <li class="nav-item">
+        <a href="#" class="nav-link" data-demo-view="import" onclick="showMainView('import', this); return false;">
+          <i class="bi bi-file-earmark-arrow-up-fill"></i>
+          <span class="sidebar-text">Importar</span>
+        </a>
+      </li>
+      <li class="nav-item">
+        <a href="#" class="nav-link" data-demo-view="secrets" onclick="showMainView('secrets', this); return false;">
+          <i class="bi bi-shield-lock-fill"></i>
+          <span class="sidebar-text">Secretos</span>
+        </a>
+      </li>
+      <li class="nav-item">
+        <a href="#" class="nav-link" data-demo-view="activity" onclick="showMainView('activity', this); return false;">
+          <i class="bi bi-activity"></i>
+          <span class="sidebar-text">Mi Actividad</span>
+        </a>
+      </li>
+    </ul>
+
+    <div class="sidebar-section">
+      <small class="text-muted px-3 sidebar-text">Administración</small>
+    </div>
+    <ul class="sidebar-nav">
+      <li class="nav-item">
+        <a href="#" class="nav-link" data-demo-view="admin-dashboard" onclick="showMainView('admin-dashboard', this); return false;">
+          <i class="bi bi-speedometer2"></i>
+          <span class="sidebar-text">Seguridad Empresarial</span>
+        </a>
+      </li>
+      <li class="nav-item">
+        <a href="#" class="nav-link" data-demo-view="admin-reports" onclick="showMainView('admin-reports', this); return false;">
+          <i class="bi bi-file-earmark-bar-graph"></i>
+          <span class="sidebar-text">Informe Detallado</span>
+        </a>
+      </li>
+      <li class="nav-item">
+        <a href="#" class="nav-link" data-demo-view="admin-obsolete" onclick="showMainView('admin-obsolete', this); return false;">
+          <i class="bi bi-clock-history"></i>
+          <span class="sidebar-text">Gestionar Obsoletos</span>
+        </a>
+      </li>
+      <li class="nav-item">
+        <a href="#" class="nav-link" data-demo-view="admin-api" onclick="showMainView('admin-api', this); return false;">
+          <i class="bi bi-braces"></i>
+          <span class="sidebar-text">API</span>
+        </a>
+      </li>
+      <li class="nav-item">
+        <a href="#" class="nav-link" data-demo-view="admin-users" onclick="showMainView('admin-users', this); return false;">
+          <i class="bi bi-people-fill"></i>
+          <span class="sidebar-text">Usuarios</span>
+        </a>
+      </li>
+      <li class="nav-item">
+        <a href="#" class="nav-link" data-demo-view="admin-devices" onclick="showMainView('admin-devices', this); return false;">
+          <i class="bi bi-laptop"></i>
+          <span class="sidebar-text">Dispositivos</span>
+        </a>
+      </li>
+      <li class="nav-item">
+        <a href="#" class="nav-link" data-demo-view="admin-groups" onclick="showMainView('admin-groups', this); return false;">
+          <i class="bi bi-diagram-3-fill"></i>
+          <span class="sidebar-text">Grupos</span>
+        </a>
+      </li>
+      <li class="nav-item">
+        <a href="#" class="nav-link" data-demo-view="admin-audit" onclick="showMainView('admin-audit', this); return false;">
+          <i class="bi bi-journal-text"></i>
+          <span class="sidebar-text">Registros de Auditoría</span>
+        </a>
+      </li>
+      <li class="nav-item">
+        <a href="#" class="nav-link" data-demo-view="admin-sso" onclick="showMainView('admin-sso', this); return false;">
+          <i class="bi bi-shield-lock"></i>
+          <span class="sidebar-text">SSO</span>
+        </a>
+      </li>
+      <li class="nav-item">
+        <a href="#" class="nav-link" data-demo-view="admin-smtp" onclick="showMainView('admin-smtp', this); return false;">
+          <i class="bi bi-envelope-gear"></i>
+          <span class="sidebar-text">SMTP y Notificaciones</span>
+        </a>
+      </li>
+      <li class="nav-item">
+        <a href="#" class="nav-link" data-demo-view="admin-license" onclick="showMainView('admin-license', this); return false;">
+          <i class="bi bi-patch-check"></i>
+          <span class="sidebar-text">Licencia</span>
+        </a>
+      </li>
+      <li class="nav-item">
+        <a href="#" class="nav-link" data-demo-view="admin-settings" onclick="showMainView('admin-settings', this); return false;">
+          <i class="bi bi-gear"></i>
+          <span class="sidebar-text">Configuración</span>
+        </a>
+      </li>
+    </ul>
+
+    <div class="sidebar-footer mt-auto">
+      <button class="btn btn-sm btn-outline-secondary w-100 mb-2" onclick="toggleTheme()">
+        <i class="bi bi-sun-fill"></i>
+        <span class="sidebar-text">Cambiar Tema</span>
+      </button>
+      <button class="btn btn-sm btn-outline-danger w-100" onclick="demoLogout()">
+        <i class="bi bi-box-arrow-right"></i>
+        <span class="sidebar-text">Cerrar Sesión</span>
+      </button>
+    </div>
+  </nav>
+  <div class="main-content" id="mainContent">
+    <nav class="navbar navbar-expand-lg border-bottom mb-2 app-topbar">
+      <div class="container-fluid">
+        <button class="btn btn-outline-secondary btn-sm d-none d-lg-block" onclick="toggleSidebar()">
+          <i class="bi bi-list"></i>
+        </button>
+        <button class="btn btn-outline-secondary btn-sm d-lg-none" onclick="toggleSidebar()">
+          <i class="bi bi-list"></i>
+        </button>
+        <div class="ms-auto d-flex align-items-center gap-3">
+          <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#passwordGeneratorModal">
+            <i class="bi bi-dice-6"></i> Generar
+          </button>
+          <button type="button" class="btn btn-sm btn-outline-success" onclick="showToast('Demo: esta acción requiere backend en la app real.', 'warning')">
+            <i class="bi bi-link-45deg"></i> Compartir enlace seguro
+          </button>
+          <div class="dropdown">
+            <button class="btn btn-sm btn-outline-secondary position-relative border-0" type="button" data-bs-toggle="dropdown">
+              <i class="bi bi-bell-fill"></i>
+              <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">2</span>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end dropdown-menu-lg" style="min-width: 320px; max-height: 60vh; overflow-y:auto;">
+              <li><h6 class="dropdown-header">Notificaciones</h6></li>
+              <li><hr class="dropdown-divider"></li>
+              <li><a class="dropdown-item d-flex fw-semibold" href="#" onclick="return false;"><span class="me-2 mt-1"><i class="bi bi-shield-exclamation text-danger"></i></span><span class="flex-grow-1"><span class="d-block text-truncate">Contraseña comprometida</span><span class="d-block small text-muted text-truncate">Se detectó una exposición en "Correo corporativo".</span><span class="d-block small text-muted">Hace 5 min</span></span></a></li>
+              <li><a class="dropdown-item d-flex" href="#" onclick="return false;"><span class="me-2 mt-1"><i class="bi bi-info-circle-fill text-info"></i></span><span class="flex-grow-1"><span class="d-block text-truncate">Bienvenido a la demo</span><span class="d-block small text-muted text-truncate">Explora la bóveda sin riesgo.</span><span class="d-block small text-muted">Ahora</span></span></a></li>
+              <li><hr class="dropdown-divider"></li>
+              <li class="text-center py-2"><a href="#" class="btn btn-sm btn-link" onclick="return false;">Ver Todas</a></li>
+            </ul>
+          </div>
+          <div class="dropdown">
+            <button class="btn btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown">
+              <small class="d-none d-md-inline">Usuario Demo</small>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end">
+              <li><a class="dropdown-item" href="#" onclick="showToast('Demo: sin backend.', 'warning'); return false;"><i class="bi bi-shield-check"></i> Configuración MFA</a></li>
+              <li><a class="dropdown-item" href="#" onclick="showMainView('activity'); return false;"><i class="bi bi-activity"></i> Mi Actividad</a></li>
+              <li><hr class="dropdown-divider"></li>
+              <li><a class="dropdown-item text-danger" href="#" onclick="demoLogout(); return false;"><i class="bi bi-box-arrow-right"></i> Cerrar Sesión</a></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </nav>
+
+    <div class="container-fluid p-4 pt-3">
+      <!-- VISTA: VAULT (real layout) -->
+      <div id="main-view-vault" class="demo-main-view">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+          <h4 class="mb-0"><i class="bi bi-key-fill"></i> Mi Bóveda</h4>
+          <div class="d-flex gap-2">
+            <button class="btn btn-sm btn-primary" onclick="openFolderModal()">
+              <i class="bi bi-folder-plus"></i> Carpeta
+            </button>
+            <button class="btn btn-sm btn-primary" onclick="openCategoryModal()">
+              <i class="bi bi-tag"></i> Categoría
+            </button>
+            <button class="btn btn-sm btn-primary" onclick="openEntryModal()">
+              <i class="bi bi-plus-lg"></i> Nueva Contraseña
+            </button>
+          </div>
+        </div>
+
+        <div class="row g-4 align-items-start">
+          <div class="col-12 col-lg-3 folder-col">
+            <div class="card rounded-4 folder-bar">
+              <div class="card-header folder-sidebar-head d-flex align-items-center justify-content-between flex-wrap gap-2">
+                <div class="d-flex align-items-center gap-2">
+                  <span class="folder-title-icon"><i class="bi bi-folder-fill"></i></span>
+                  <div>
+                    <h6 class="mb-0 fw-semibold lh-1">Carpetas</h6>
+                    <small class="text-muted">Organiza tu bóveda</small>
+                  </div>
+                </div>
+                <div class="d-flex align-items-center gap-2 flex-grow-1">
+                  <div class="folder-search">
+                    <i class="bi bi-search"></i>
+                    <input type="text" class="form-control" id="folderSearch" placeholder="Buscar carpetas..." oninput="renderFolders()">
+                  </div>
+                  <button class="btn btn-sm folder-add" title="Nueva carpeta" onclick="openFolderModal()"><i class="bi bi-folder-plus"></i></button>
+                </div>
+              </div>
+              <div class="card-body pt-3">
+                <div class="folder-tree folder-tree-scroll" id="vaultFolders">
+                  <div class="folder-node">
+                    <div class="folder-row d-flex align-items-center" id="vaultFoldersRoot">
+                      <a href="#" class="folder-link active" id="folderAllLink" onclick="selectFolder(''); return false;">
+                        <span class="folder-icon"><i class="bi bi-collection-fill"></i></span>
+                        <span class="folder-name text-truncate">Todas las contraseñas</span>
+                        <span class="folder-count badge" id="folderAllCount">0</span>
+                      </a>
+                    </div>
+                  </div>
+                  <div id="folderListContainer"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="col-12 col-lg-9">
+            <div class="card shadow-sm">
+              <div class="card-body">
+                <div class="row g-2 mb-3 align-items-center">
+                  <div class="col-md-5">
+                    <div class="input-group">
+                      <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+                      <input type="text" class="form-control" id="searchInput" placeholder="Buscar por nombre, usuario o URL..." oninput="renderVault()">
+                    </div>
+                  </div>
+                  <div class="col-md-3">
+                    <select class="form-select" id="categoryFilter" onchange="renderVault()">
+                      <option value="">Todas las categorías</option>
+                    </select>
+                  </div>
+                  <div class="col-md-2">
+                    <select class="form-select" id="typeFilter" onchange="renderVault()">
+                      <option value="">Todas</option>
+                      <option value="favorites">Solo favoritas</option>
+                    </select>
+                  </div>
+                  <div class="col-md-2 text-md-end">
+                    <span class="text-muted small" id="resultsCount">0 registros</span>
+                  </div>
+                </div>
+
+                <div class="table-responsive vault-scroll">
+                  <table class="table table-hover align-middle mb-0">
+                    <thead>
+                      <tr>
+                        <th style="width:44px;" class="text-center">Fav</th>
+                        <th>Nombre</th>
+                        <th>Usuario</th>
+                        <th>Carpeta</th>
+                        <th>Fortaleza</th>
+                        <th>Sensibilidad</th>
+                        <th>Último acceso</th>
+                        <th style="width:170px;">Acciones</th>
+                      </tr>
+                    </thead>
+                    <tbody id="vaultTableBody"></tbody>
+                  </table>
+                </div>
+                <div id="emptyState" class="demo-empty" style="display:none;">
+                  <i class="bi bi-key display-1 text-muted"></i>
+                  <h5 class="mt-3">Aún no hay contraseñas</h5>
+                  <p class="text-muted">Comienza agregando tu primera contraseña.</p>
+                  <button class="btn btn-primary" onclick="openEntryModal()"><i class="bi bi-plus-lg"></i> Agregar Contraseña</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card shadow-sm mt-4">
+              <div class="card-header">
+                <h6 class="mb-0"><i class="bi bi-people"></i> Compartidas Conmigo</h6>
+              </div>
+              <div class="card-body">
+                <div class="table-responsive">
+                  <table class="table table-hover align-middle mb-0">
+                    <thead>
+                      <tr>
+                        <th>Nombre</th>
+                        <th>Compartido por</th>
+                        <th>Permiso</th>
+                        <th>Expira</th>
+                        <th>Acciones</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><a href="#" onclick="showToast('Demo: registro compartido de ejemplo.', 'warning'); return false;">VPN Corporativa</a></td>
+                        <td>admin@empresa.com</td>
+                        <td><span class="badge bg-info">Solo lectura</span></td>
+                        <td><small class="text-muted">Nunca</small></td>
+                        <td>
+                          <button class="btn btn-sm btn-outline-primary" title="Ver" onclick="showToast('Demo: registro compartido de ejemplo.', 'warning')"><i class="bi bi-eye"></i></button>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+      <!-- VISTA: DASHBOARD (demo) -->
+      <div id="main-view-dashboard" class="demo-main-view" style="display:none;">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+          <h4 class="mb-0"><i class="bi bi-speedometer2"></i> Centro de Seguridad</h4>
+        </div>
+
+        <div class="row g-3 mb-4">
+          <div class="col-md-3">
+            <div class="card shadow-sm h-100"><div class="card-body text-center">
+              <h6 class="text-warning mb-2"><strong>Riesgo General</strong></h6>
+              <div class="display-6 fw-bold text-warning">42%</div>
+              <small class="text-muted">Puntaje de riesgo</small>
+            </div></div>
+          </div>
+          <div class="col-md-3">
+            <div class="card shadow-sm h-100"><div class="card-body text-center">
+              <h6 class="text-success mb-2"><strong>Robustez de Contraseñas</strong></h6>
+              <div class="display-6 fw-bold text-success">78%</div>
+              <small class="text-muted">Promedio de fortaleza</small>
+            </div></div>
+          </div>
+          <div class="col-md-3">
+            <div class="card shadow-sm border-danger h-100"><div class="card-body text-center">
+              <h6 class="text-danger mb-2"><strong>Expuestas en DarkWeb</strong></h6>
+              <div class="display-6 fw-bold text-danger">2</div>
+              <small class="text-danger">Contraseñas comprometidas</small>
+            </div></div>
+          </div>
+          <div class="col-md-3">
+            <div class="card shadow-sm h-100"><div class="card-body text-center">
+              <h6 class="text-muted mb-2">Autenticación 2FA</h6>
+              <div class="display-6 fw-bold text-success"><i class="bi bi-shield-check"></i></div>
+              <small class="text-success">MFA habilitado</small>
+            </div></div>
+          </div>
+        </div>
+
+        <div class="row g-3 mb-4">
+          <div class="col-md-3"><div class="stat-card"><div class="stat-icon" style="background:#eef5ff;color:#1f66c1;"><i class="bi bi-key-fill"></i></div><div><div class="stat-label">Contraseñas</div><div class="stat-value" id="dashTotal">0</div></div></div></div>
+          <div class="col-md-3"><div class="stat-card"><div class="stat-icon" style="background:#ecfdf3;color:#1a7a46;"><i class="bi bi-shield-check"></i></div><div><div class="stat-label">Fuertes</div><div class="stat-value" id="dashStrong">0</div></div></div></div>
+          <div class="col-md-3"><div class="stat-card"><div class="stat-icon" style="background:#fff8dd;color:#c28a00;"><i class="bi bi-star-fill"></i></div><div><div class="stat-label">Favoritas</div><div class="stat-value" id="dashFav">0</div></div></div></div>
+          <div class="col-md-3"><div class="stat-card"><div class="stat-icon" style="background:#fdecec;color:#d03a3a;"><i class="bi bi-exclamation-triangle-fill"></i></div><div><div class="stat-label">Débiles</div><div class="stat-value" id="dashWeak">0</div></div></div></div>
+        </div>
+
+        <div class="row g-3 mb-4">
+          <div class="col-lg-6">
+            <div class="card shadow-sm h-100">
+              <div class="card-header"><h6 class="mb-0"><i class="bi bi-exclamation-triangle"></i> Alertas de Seguridad</h6></div>
+              <div class="card-body p-0">
+                <ul class="list-group list-group-flush">
+                  <li class="list-group-item d-flex justify-content-between align-items-center"><span><i class="bi bi-shield-exclamation text-danger me-2"></i>Contraseñas débiles</span><span class="badge bg-danger rounded-pill">2</span></li>
+                  <li class="list-group-item d-flex justify-content-between align-items-center"><span><i class="bi bi-files text-danger me-2"></i>Contraseñas reutilizadas</span><span class="badge bg-danger rounded-pill">1</span></li>
+                  <li class="list-group-item d-flex justify-content-between align-items-center"><span><i class="bi bi-shield-shaded text-danger me-2"></i>Expuestas en Dark Web</span><span class="badge bg-danger rounded-pill">2</span></li>
+                  <li class="list-group-item d-flex justify-content-between align-items-center"><span><i class="bi bi-clock-history text-warning me-2"></i>Por vencer / obsoletas</span><span class="badge bg-warning text-dark rounded-pill">2</span></li>
+                  <li class="list-group-item d-flex justify-content-between align-items-center"><span><i class="bi bi-person-lock text-info me-2"></i>Sin 2FA en cuentas externas</span><span class="badge bg-info text-dark rounded-pill">1</span></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="col-lg-6">
+            <div class="card shadow-sm h-100">
+              <div class="card-header"><h6 class="mb-0"><i class="bi bi-shield-shaded"></i> Monitoreo Dark Web</h6></div>
+              <div class="card-body p-0">
+                <div class="table-responsive">
+                  <table class="table table-sm align-middle mb-0">
+                    <thead><tr><th>Cuenta</th><th>Exposición</th><th>Riesgo</th></tr></thead>
+                    <tbody>
+                      <tr><td>ana.garcia@empresa.com</td><td class="text-muted small">Brecha conocida (ejemplo)</td><td><span class="badge bg-danger">Alto</span></td></tr>
+                      <tr><td>admin (Panel AWS)</td><td class="text-muted small">Password filtrada (ejemplo)</td><td><span class="badge bg-danger">Alto</span></td></tr>
+                    </tbody>
+                  </table>
+                </div>
+                <div class="p-3 border-top small text-muted"><i class="bi bi-info-circle me-1"></i>Datos de ejemplo. En el sistema real se consulta el estado de exposición.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="row g-3 mb-4">
+          <div class="col-lg-8">
+            <div class="card shadow-sm h-100">
+              <div class="card-header"><h6 class="mb-0"><i class="bi bi-key"></i> Revisión de Contraseñas</h6></div>
+              <div class="card-body">
+                <ul class="nav nav-pills mb-3 gap-2">
+                  <li class="nav-item"><button class="nav-link active btn-sm" data-bs-toggle="pill" data-bs-target="#tab-reused" type="button">Reutilizadas <span class="badge bg-danger ms-1">1</span></button></li>
+                  <li class="nav-item"><button class="nav-link btn-sm" data-bs-toggle="pill" data-bs-target="#tab-darkweb" type="button">DarkWeb <span class="badge bg-danger ms-1">2</span></button></li>
+                  <li class="nav-item"><button class="nav-link btn-sm" data-bs-toggle="pill" data-bs-target="#tab-weak" type="button">Más débiles <span class="badge bg-warning text-dark ms-1">2</span></button></li>
+                </ul>
+                <div class="tab-content">
+                  <div class="tab-pane fade show active" id="tab-reused">
+                    <div class="list-group list-group-flush">
+                      <div class="list-group-item d-flex justify-content-between align-items-center px-0"><div><div class="fw-semibold">Instagram</div><small class="text-muted">ana.garcia</small></div><span class="badge bg-danger rounded-pill">Reutilizada 2 veces</span></div>
+                    </div>
+                  </div>
+                  <div class="tab-pane fade" id="tab-darkweb">
+                    <div class="list-group list-group-flush">
+                      <div class="list-group-item d-flex justify-content-between align-items-center px-0"><div><div class="fw-semibold">Correo corporativo</div><small class="text-muted">ana.garcia@empresa.com</small></div><span class="badge bg-danger">Expuesta</span></div>
+                      <div class="list-group-item d-flex justify-content-between align-items-center px-0"><div><div class="fw-semibold">Panel AWS</div><small class="text-muted">admin</small></div><span class="badge bg-danger">Expuesta</span></div>
+                    </div>
+                  </div>
+                  <div class="tab-pane fade" id="tab-weak">
+                    <div class="list-group list-group-flush">
+                      <div class="list-group-item d-flex justify-content-between align-items-center px-0"><div><div class="fw-semibold">Instagram</div><small class="text-muted">ana.garcia</small></div><span class="badge bg-danger">Débil</span></div>
+                      <div class="list-group-item d-flex justify-content-between align-items-center px-0"><div><div class="fw-semibold">Cuenta WiFi</div><small class="text-muted">invitado</small></div><span class="badge bg-warning text-dark">Media</span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="col-lg-4">
+            <div class="card shadow-sm h-100">
+              <div class="card-header"><h6 class="mb-0"><i class="bi bi-pie-chart"></i> Resumen</h6></div>
+              <div class="card-body">
+                <div class="d-flex justify-content-between py-2 border-bottom"><span class="text-muted">Carpetas</span><strong>3</strong></div>
+                <div class="d-flex justify-content-between py-2 border-bottom"><span class="text-muted">Compartidas</span><strong>2</strong></div>
+                <div class="d-flex justify-content-between py-2 border-bottom"><span class="text-muted">Obsoletas</span><strong class="text-warning">2</strong></div>
+                <div class="d-flex justify-content-between py-2 border-bottom"><span class="text-muted">Comprometidas</span><strong class="text-danger">2</strong></div>
+                <div class="d-flex justify-content-between py-2"><span class="text-muted">Último acceso</span><strong>Ahora</strong></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- VISTA: SHARED (demo) -->
+      <div id="main-view-shared" class="demo-main-view" style="display:none;">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+          <h4 class="mb-0"><i class="bi bi-share"></i> Compartidas</h4>
+        </div>
+        <div class="card shadow-sm mb-4">
+          <div class="card-header"><h6 class="mb-0">Compartidas conmigo</h6></div>
+          <div class="card-body p-0">
+            <div class="table-responsive">
+              <table class="table table-hover align-middle mb-0">
+                <thead><tr><th>Nombre</th><th>Propietario</th><th>Permiso</th><th>Expira</th><th>Acciones</th></tr></thead>
+                <tbody>
+                  <tr><td>VPN Corporativa</td><td>admin@empresa.com</td><td><span class="badge bg-info">Solo lectura</span></td><td class="text-muted small">Nunca</td><td><button class="btn btn-sm btn-outline-primary" onclick="showToast('Demo: registro compartido de ejemplo.', 'info')"><i class="bi bi-eye"></i></button></td></tr>
+                  <tr><td>WiFi Oficina</td><td>soporte@empresa.com</td><td><span class="badge bg-warning text-dark">Puede editar</span></td><td class="text-muted small">2026-05-01</td><td><button class="btn btn-sm btn-outline-primary" onclick="showToast('Demo: registro compartido de ejemplo.', 'info')"><i class="bi bi-eye"></i></button></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div class="card shadow-sm">
+          <div class="card-header"><h6 class="mb-0">Compartidas por mí</h6></div>
+          <div class="card-body p-0">
+            <div class="table-responsive">
+              <table class="table table-hover align-middle mb-0">
+                <thead><tr><th>Nombre</th><th>Compartido con</th><th>Permiso</th><th>Estado</th></tr></thead>
+                <tbody>
+                  <tr><td>Correo corporativo</td><td>carlos.rojas@empresa.com</td><td><span class="badge bg-info">Solo lectura</span></td><td><span class="badge bg-success">Activo</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- VISTA: TRASH (demo) -->
+      <div id="main-view-trash" class="demo-main-view" style="display:none;">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+          <h4 class="mb-0"><i class="bi bi-trash-fill"></i> Papelera</h4>
+        </div>
+        <div class="card shadow-sm">
+          <div class="card-body p-0">
+            <div class="table-responsive">
+              <table class="table table-hover align-middle mb-0">
+                <thead><tr><th>Nombre</th><th>Tipo</th><th>Eliminado</th><th>Acciones</th></tr></thead>
+                <tbody>
+                  <tr><td>Cuenta FTP antigua</td><td><span class="badge bg-light text-dark border">Contraseña</span></td><td class="text-muted small">Hace 2 días</td><td>
+                    <button class="btn btn-sm btn-outline-success me-1" onclick="showToast('Demo: restaurado (solo visual).','success')"><i class="bi bi-arrow-counterclockwise"></i></button>
+                    <button class="btn btn-sm btn-outline-danger" onclick="showToast('Demo: eliminado definitivamente (solo visual).','warning')"><i class="bi bi-x-lg"></i></button>
+                  </td></tr>
+                  <tr><td>Servidor legado</td><td><span class="badge bg-light text-dark border">Contraseña</span></td><td class="text-muted small">Hace 7 días</td><td>
+                    <button class="btn btn-sm btn-outline-success me-1" onclick="showToast('Demo: restaurado (solo visual).','success')"><i class="bi bi-arrow-counterclockwise"></i></button>
+                    <button class="btn btn-sm btn-outline-danger" onclick="showToast('Demo: eliminado definitivamente (solo visual).','warning')"><i class="bi bi-x-lg"></i></button>
+                  </td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- VISTA: ACTIVITY (demo) -->
+      <div id="main-view-activity" class="demo-main-view" style="display:none;">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+          <h4 class="mb-0"><i class="bi bi-activity"></i> Mi Actividad</h4>
+        </div>
+        <div class="card shadow-sm">
+          <div class="card-body">
+            <div class="table-responsive">
+              <table class="table table-hover align-middle mb-0">
+                <thead><tr><th>Acción</th><th>Detalle</th><th>IP</th><th>Fecha</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="badge bg-success">Inicio de sesión</span></td><td>Acceso exitoso</td><td class="text-muted">10.0.0.5</td><td class="text-muted">Ahora</td></tr>
+                  <tr><td><span class="badge bg-primary">Contraseña creada</span></td><td>Correo corporativo</td><td class="text-muted">10.0.0.5</td><td class="text-muted">Hace 5 min</td></tr>
+                  <tr><td><span class="badge bg-info text-dark">Contraseña vista</span></td><td>GitHub</td><td class="text-muted">10.0.0.5</td><td class="text-muted">Hace 10 min</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- VISTA: ADMIN DASHBOARD -->
+      <div id="main-view-admin-dashboard" class="demo-main-view" style="display:none;">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+          <h4 class="mb-0"><i class="bi bi-speedometer2"></i> Seguridad Empresarial</h4>
+        </div>
+        <div class="row g-3 mb-4">
+          <div class="col-md-3"><div class="stat-card"><div class="stat-icon" style="background:#eef5ff;color:#1f66c1;"><i class="bi bi-people-fill"></i></div><div><div class="stat-label">Usuarios</div><div class="stat-value" id="adminStatUsers">0</div></div></div></div>
+          <div class="col-md-3"><div class="stat-card"><div class="stat-icon" style="background:#ecfdf3;color:#1a7a46;"><i class="bi bi-person-check-fill"></i></div><div><div class="stat-label">Activos</div><div class="stat-value" id="adminStatActive">0</div></div></div></div>
+          <div class="col-md-3"><div class="stat-card"><div class="stat-icon" style="background:#fff8dd;color:#c28a00;"><i class="bi bi-shield-lock"></i></div><div><div class="stat-label">Puntaje Seguridad</div><div class="stat-value">76%</div></div></div></div>
+          <div class="col-md-3"><div class="stat-card"><div class="stat-icon" style="background:#fdecec;color:#d03a3a;"><i class="bi bi-bug"></i></div><div><div class="stat-label">Dark Web</div><div class="stat-value text-danger">3</div></div></div></div>
+        </div>
+        <div class="row g-3 mb-4">
+          <div class="col-md-3"><div class="card shadow-sm h-100"><div class="card-body"><h6 class="card-title text-muted">Riesgo General</h6><h2 class="mb-0 text-warning">38%</h2><small class="text-muted">Promedio organización</small></div></div></div>
+          <div class="col-md-3"><div class="card shadow-sm h-100"><div class="card-body"><h6 class="card-title text-muted">Robustez Promedio</h6><h2 class="mb-0 text-success">81%</h2><small class="text-muted">Contraseñas</small></div></div></div>
+          <div class="col-md-3"><div class="card shadow-sm h-100"><div class="card-body"><h6 class="card-title text-muted">Intentos de Login</h6><h2 class="mb-0">24</h2><small class="text-muted">Últimos 30 días</small></div></div></div>
+          <div class="col-md-3"><div class="card shadow-sm h-100"><div class="card-body"><h6 class="card-title text-muted">Sesiones Activas</h6><h2 class="mb-0">5</h2><small class="text-muted">Ahora</small></div></div></div>
+        </div>
+
+        <div class="row g-3 mb-4">
+          <div class="col-lg-7">
+            <div class="card shadow-sm h-100">
+              <div class="card-header"><h6 class="mb-0"><i class="bi bi-shield-exclamation"></i> Riesgo por Usuario</h6></div>
+              <div class="card-body p-0">
+                <div class="table-responsive">
+                  <table class="table table-hover align-middle mb-0">
+                    <thead><tr><th>Usuario</th><th>Riesgo</th><th>Robustez</th><th>Débiles</th><th>DarkWeb</th></tr></thead>
+                    <tbody>
+                      <tr><td>ana.garcia@empresa.com</td><td><span class="badge bg-warning text-dark">42%</span></td><td>78%</td><td>2</td><td><span class="badge bg-danger">2</span></td></tr>
+                      <tr><td>carlos.rojas@empresa.com</td><td><span class="badge bg-success">18%</span></td><td>90%</td><td>0</td><td><span class="text-muted small">0</span></td></tr>
+                      <tr><td>maria.lopez@empresa.com</td><td><span class="badge bg-warning text-dark">35%</span></td><td>82%</td><td>1</td><td><span class="badge bg-danger">1</span></td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="col-lg-5">
+            <div class="card shadow-sm h-100">
+              <div class="card-header"><h6 class="mb-0"><i class="bi bi-bug"></i> Contraseñas en Dark Web</h6></div>
+              <div class="card-body">
+                <h6 class="text-muted">Últimas expuestas</h6>
+                <ul class="list-group list-group-flush">
+                  <li class="list-group-item px-0 d-flex justify-content-between"><span>Correo corporativo <small class="text-muted d-block">ana.garcia@empresa.com</small></span><span class="text-danger small">2 exp.</span></li>
+                  <li class="list-group-item px-0 d-flex justify-content-between"><span>Panel AWS <small class="text-muted d-block">ana.garcia@empresa.com</small></span><span class="text-danger small">1 exp.</span></li>
+                  <li class="list-group-item px-0 d-flex justify-content-between"><span>Banco en línea <small class="text-muted d-block">maria.lopez@empresa.com</small></span><span class="text-danger small">1 exp.</span></li>
+                </ul>
+                <div class="small text-muted mt-2"><i class="bi bi-info-circle me-1"></i>Datos de ejemplo.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="row g-3">
+          <div class="col-lg-7">
+            <div class="card shadow-sm h-100">
+              <div class="card-header"><h6 class="mb-0">Actividad reciente (ejemplo)</h6></div>
+              <div class="card-body p-0">
+                <div class="table-responsive">
+                  <table class="table table-hover align-middle mb-0">
+                    <thead><tr><th>Evento</th><th>Usuario</th><th>Estado</th><th>Hora</th></tr></thead>
+                    <tbody>
+                      <tr><td><i class="bi bi-box-arrow-in-right me-2 text-primary"></i>Inicio de sesión</td><td>ana.garcia@empresa.com</td><td><span class="badge bg-success">Exitoso</span></td><td class="text-muted">Hace 2 min</td></tr>
+                      <tr><td><i class="bi bi-key me-2 text-primary"></i>Contraseña creada</td><td>ana.garcia@empresa.com</td><td><span class="badge bg-success">Exitoso</span></td><td class="text-muted">Hace 15 min</td></tr>
+                      <tr><td><i class="bi bi-share me-2 text-primary"></i>Registro compartido</td><td>carlos.rojas@empresa.com</td><td><span class="badge bg-success">Exitoso</span></td><td class="text-muted">Hace 1 h</td></tr>
+                      <tr><td><i class="bi bi-shield-x me-2 text-danger"></i>Login fallido</td><td>externo@correo.com</td><td><span class="badge bg-warning text-dark">Alerta</span></td><td class="text-muted">Hace 2 h</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="col-lg-5">
+            <div class="card shadow-sm h-100">
+              <div class="card-header"><h6 class="mb-0">Estado del sistema</h6></div>
+              <div class="card-body">
+                <div class="d-flex justify-content-between py-2 border-bottom"><span><i class="bi bi-database-check me-2 text-success"></i>Base de datos</span><span class="badge bg-success">Demo</span></div>
+                <div class="d-flex justify-content-between py-2 border-bottom"><span><i class="bi bi-shield-check me-2 text-success"></i>Cifrado</span><span class="badge bg-success">Activo</span></div>
+                <div class="d-flex justify-content-between py-2 border-bottom"><span><i class="bi bi-envelope-check me-2 text-warning"></i>SMTP</span><span class="badge bg-warning text-dark">No configurado</span></div>
+                <div class="d-flex justify-content-between py-2 border-bottom"><span><i class="bi bi-key me-2 text-secondary"></i>SSO</span><span class="badge bg-secondary">Opcional</span></div>
+                <div class="d-flex justify-content-between py-2"><span><i class="bi bi-patch-check me-2 text-success"></i>Licencia</span><span class="badge bg-success">Vigente (demo)</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- VISTA: ADMIN USERS -->
+      <div id="main-view-admin-users" class="demo-main-view" style="display:none;">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+          <h4 class="mb-0"><i class="bi bi-people-fill"></i> Usuarios</h4>
+          <button class="btn btn-sm btn-primary" onclick="openUserModal()"><i class="bi bi-person-plus"></i> Nuevo Usuario</button>
+        </div>
+        <div class="card shadow-sm">
+          <div class="card-body">
+            <div class="row g-2 mb-3 align-items-center">
+              <div class="col-md-5">
+                <div class="input-group">
+                  <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+                  <input type="text" class="form-control" id="userSearchInput" placeholder="Buscar usuario..." oninput="renderUsers()">
+                </div>
+              </div>
+              <div class="col-md-3">
+                <select class="form-select" id="userRoleFilter" onchange="renderUsers()">
+                  <option value="">Todos los roles</option>
+                  <option value="superadmin">Superadmin</option>
+                  <option value="admin">Administrador</option>
+                  <option value="user">Usuario</option>
+                </select>
+              </div>
+              <div class="col-md-4 text-md-end"><span class="text-muted small" id="usersCount">0 usuarios</span></div>
+            </div>
+            <div class="table-responsive">
+              <table class="table table-hover align-middle mb-0">
+                <thead>
+                  <tr>
+                    <th>Usuario</th>
+                    <th>Rol</th>
+                    <th>Estado</th>
+                    <th>Último acceso</th>
+                    <th style="width:140px;">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="usersTableBody"></tbody>
+              </table>
+            </div>
+            <div id="usersEmpty" class="demo-empty" style="display:none;">
+              <i class="bi bi-people display-1 text-muted"></i>
+              <h5 class="mt-3">No hay usuarios</h5>
+              <p class="text-muted">Crea un usuario de prueba para esta demo.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- VISTA: ADMIN GROUPS -->
+      <div id="main-view-admin-groups" class="demo-main-view" style="display:none;">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+          <h4 class="mb-0"><i class="bi bi-diagram-3-fill"></i> Grupos</h4>
+          <button class="btn btn-sm btn-primary" onclick="openGroupModal()"><i class="bi bi-plus-lg"></i> Nuevo Grupo</button>
+        </div>
+        <div class="card shadow-sm">
+          <div class="card-body p-0">
+            <div class="table-responsive">
+              <table class="table table-hover align-middle mb-0">
+                <thead><tr><th>Nombre</th><th>Descripción</th><th>Miembros</th><th style="width:140px;">Acciones</th></tr></thead>
+                <tbody id="groupsTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- VISTA: ADMIN AUDIT -->
+      <div id="main-view-admin-audit" class="demo-main-view" style="display:none;">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+          <h4 class="mb-0"><i class="bi bi-journal-text"></i> Registros de Auditoría</h4>
+        </div>
+        <div class="card shadow-sm">
+          <div class="card-body">
+            <div class="row g-2 mb-3">
+              <div class="col-md-4">
+                <input type="text" class="form-control" id="auditSearch" placeholder="Buscar en auditoría..." oninput="renderAudit()">
+              </div>
+              <div class="col-md-3">
+                <select class="form-select" id="auditActionFilter" onchange="renderAudit()">
+                  <option value="">Todas las acciones</option>
+                  <option value="LOGIN">Inicio de sesión</option>
+                  <option value="PASSWORD_CREATED">Contraseña creada</option>
+                  <option value="PASSWORD_VIEWED">Contraseña vista</option>
+                  <option value="PASSWORD_UPDATED">Contraseña actualizada</option>
+                  <option value="PASSWORD_DELETED">Contraseña eliminada</option>
+                </select>
+              </div>
+            </div>
+            <div class="table-responsive">
+              <table class="table table-hover align-middle mb-0">
+                <thead><tr><th>Fecha</th><th>Usuario</th><th>Acción</th><th>Recurso</th><th>IP</th><th>Estado</th></tr></thead>
+                <tbody id="auditTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- VISTA: ADMIN SETTINGS -->
+      <div id="main-view-admin-settings" class="demo-main-view" style="display:none;">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+          <h4 class="mb-0"><i class="bi bi-gear"></i> Configuración</h4>
+          <button class="btn btn-sm btn-primary" onclick="saveDemoSettings()"><i class="bi bi-check-lg"></i> Guardar</button>
+        </div>
+        <div class="row g-3">
+          <div class="col-lg-6">
+            <div class="card shadow-sm h-100">
+              <div class="card-header"><h6 class="mb-0"><i class="bi bi-shield-lock me-2 text-primary"></i>Seguridad</h6></div>
+              <div class="card-body">
+                <div class="form-check form-switch mb-3">
+                  <input class="form-check-input" type="checkbox" id="setMfa" checked>
+                  <label class="form-check-label" for="setMfa"><div class="fw-semibold">Exigir MFA</div><div class="small text-muted">Solicitar segundo factor al iniciar sesión.</div></label>
+                </div>
+                <div class="form-check form-switch mb-3">
+                  <input class="form-check-input" type="checkbox" id="setStrong" checked>
+                  <label class="form-check-label" for="setStrong"><div class="fw-semibold">Política de contraseñas fuertes</div><div class="small text-muted">Mínimo 12 caracteres, mayúsculas, números y símbolos.</div></label>
+                </div>
+                <div class="form-check form-switch mb-3">
+                  <input class="form-check-input" type="checkbox" id="setLockout" checked>
+                  <label class="form-check-label" for="setLockout"><div class="fw-semibold">Bloqueo por intentos fallidos</div><div class="small text-muted">Bloquear tras 5 intentos fallidos.</div></label>
+                </div>
+                <div class="form-check form-switch">
+                  <input class="form-check-input" type="checkbox" id="setShareApproval">
+                  <label class="form-check-label" for="setShareApproval"><div class="fw-semibold">Aprobación para compartir</div><div class="small text-muted">Requiere aprobación para compartir externamente.</div></label>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="col-lg-6">
+            <div class="card shadow-sm h-100">
+              <div class="card-header"><h6 class="mb-0"><i class="bi bi-building me-2 text-primary"></i>Organización</h6></div>
+              <div class="card-body">
+                <div class="mb-3">
+                  <label class="form-label">Nombre de la organización</label>
+                  <input type="text" class="form-control" id="setOrgName" value="Empresa Demo S.A.">
+                </div>
+                <div class="mb-3">
+                  <label class="form-label">Tiempo de sesión (minutos)</label>
+                  <select class="form-select" id="setSessionTimeout">
+                    <option value="15">15</option>
+                    <option value="30" selected>30</option>
+                    <option value="60">60</option>
+                    <option value="120">120</option>
+                  </select>
+                </div>
+                <div class="mb-0">
+                  <label class="form-label">Zona horaria</label>
+                  <select class="form-select" id="setTimezone">
+                    <option value="America/Bogota" selected>America/Bogota (Colombia)</option>
+                    <option value="America/Mexico_City">America/Mexico_City</option>
+                    <option value="UTC">UTC</option>
+                  </select>
+                </div>
+                <div class="alert alert-warning mt-3 mb-0 py-2 small"><i class="bi bi-info-circle me-1"></i>Demo: los cambios solo viven en memoria y se pierden al refrescar.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- VISTA: OBSOLETOS (usuario) -->
+      <div id="main-view-obsolete" class="demo-main-view" style="display:none;">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+          <h4 class="mb-0"><i class="bi bi-exclamation-triangle-fill text-warning"></i> Contraseñas Obsoletas</h4>
+        </div>
+        <div class="card shadow-sm">
+          <div class="card-body p-0">
+            <div class="table-responsive">
+              <table class="table table-hover align-middle mb-0">
+                <thead><tr><th>Nombre</th><th>Usuario</th><th>Antigüedad</th><th>Motivo</th><th>Acción</th></tr></thead>
+                <tbody>
+                  <tr><td>Correo corporativo</td><td class="text-muted">ana.garcia@empresa.com</td><td><span class="badge bg-warning text-dark">120 días</span></td><td class="text-muted">Sin cambio hace más de 90 días</td><td><button class="btn btn-sm btn-outline-primary" onclick="showToast('Demo: abre la edición en el sistema real.', 'info')"><i class="bi bi-pencil"></i> Actualizar</button></td></tr>
+                  <tr><td>Panel AWS</td><td class="text-muted">admin</td><td><span class="badge bg-danger">210 días</span></td><td class="text-muted">Contraseña antigua / riesgo alto</td><td><button class="btn btn-sm btn-outline-primary" onclick="showToast('Demo: abre la edición en el sistema real.', 'info')"><i class="bi bi-pencil"></i> Actualizar</button></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- VISTA: IMPORTAR -->
+      <div id="main-view-import" class="demo-main-view" style="display:none;">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+          <h4 class="mb-0"><i class="bi bi-file-earmark-arrow-up-fill"></i> Importar Contraseñas</h4>
+        </div>
+        <div class="card shadow-sm">
+          <div class="card-body">
+            <p class="text-muted">Importa contraseñas desde un archivo CSV/Excel (demo visual).</p>
+            <div class="mb-3">
+              <label class="form-label">Archivo</label>
+              <input type="file" class="form-control" accept=".csv,.xlsx,.xls">
+            </div>
+            <div class="mb-3">
+              <label class="form-label">Carpeta destino</label>
+              <select class="form-select"><option>Sin carpeta</option><option>Trabajo</option><option>Personal</option><option>Infraestructura</option></select>
+            </div>
+            <button class="btn btn-primary" onclick="showToast('Demo: la importación real se procesa en el servidor.', 'warning')"><i class="bi bi-upload me-1"></i> Importar</button>
+            <div class="alert alert-info mt-3 mb-0 small"><i class="bi bi-info-circle me-1"></i>En el sistema real se validan columnas, se detectan duplicados y se registra auditoría.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- VISTA: SECRETOS -->
+      <div id="main-view-secrets" class="demo-main-view" style="display:none;">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+          <h4 class="mb-0"><i class="bi bi-shield-lock-fill"></i> Secretos</h4>
+          <button class="btn btn-sm btn-primary" onclick="showToast('Demo: creación de secreto (solo visual).', 'info')"><i class="bi bi-plus-lg"></i> Nuevo Secreto</button>
+        </div>
+        <div class="card shadow-sm">
+          <div class="card-body p-0">
+            <div class="table-responsive">
+              <table class="table table-hover align-middle mb-0">
+                <thead><tr><th>Nombre</th><th>Tipo</th><th>Actualizado</th><th>Acciones</th></tr></thead>
+                <tbody>
+                  <tr><td><i class="bi bi-key me-2 text-primary"></i>API_TOKEN_STRIPE</td><td><span class="badge bg-light text-dark border">Token</span></td><td class="text-muted small">Hace 2 días</td><td><button class="btn btn-sm btn-outline-primary" onclick="showToast('Demo: secreto de ejemplo.', 'info')"><i class="bi bi-eye"></i></button></td></tr>
+                  <tr><td><i class="bi bi-file-lock me-2 text-primary"></i>SSH_PROD_KEY</td><td><span class="badge bg-light text-dark border">Clave</span></td><td class="text-muted small">Hace 10 días</td><td><button class="btn btn-sm btn-outline-primary" onclick="showToast('Demo: secreto de ejemplo.', 'info')"><i class="bi bi-eye"></i></button></td></tr>
+                  <tr><td><i class="bi bi-database-lock me-2 text-primary"></i>DB_PASSWORD_PROD</td><td><span class="badge bg-light text-dark border">Contraseña</span></td><td class="text-muted small">Hace 30 días</td><td><button class="btn btn-sm btn-outline-primary" onclick="showToast('Demo: secreto de ejemplo.', 'info')"><i class="bi bi-eye"></i></button></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- VISTA: ADMIN REPORTS -->
+      <div id="main-view-admin-reports" class="demo-main-view" style="display:none;">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+          <h4 class="mb-0"><i class="bi bi-file-earmark-bar-graph"></i> Informe Detallado</h4>
+          <button class="btn btn-sm btn-outline-primary" onclick="showToast('Demo: exportación disponible en el sistema real.', 'info')"><i class="bi bi-download me-1"></i> Exportar</button>
+        </div>
+        <div class="row g-3 mb-3">
+          <div class="col-md-4"><div class="stat-card"><div class="stat-icon" style="background:#eef5ff;color:#1f66c1;"><i class="bi bi-key-fill"></i></div><div><div class="stat-label">Total contraseñas</div><div class="stat-value">128</div></div></div></div>
+          <div class="col-md-4"><div class="stat-card"><div class="stat-icon" style="background:#fdecec;color:#d03a3a;"><i class="bi bi-shield-x"></i></div><div><div class="stat-label">Comprometidas</div><div class="stat-value">2</div></div></div></div>
+          <div class="col-md-4"><div class="stat-card"><div class="stat-icon" style="background:#fff8dd;color:#c28a00;"><i class="bi bi-arrow-repeat"></i></div><div><div class="stat-label">Reutilizadas</div><div class="stat-value">7</div></div></div></div>
+        </div>
+        <div class="card shadow-sm"><div class="card-body text-muted">Reporte demo. En el sistema real incluye filtros por usuario, carpeta, fortaleza, antigüedad y exportación.</div></div>
+      </div>
+
+      <!-- VISTA: ADMIN OBSOLETE -->
+      <div id="main-view-admin-obsolete" class="demo-main-view" style="display:none;">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+          <h4 class="mb-0"><i class="bi bi-clock-history"></i> Gestionar Obsoletos</h4>
+        </div>
+        <div class="card shadow-sm">
+          <div class="card-body p-0">
+            <div class="table-responsive">
+              <table class="table table-hover align-middle mb-0">
+                <thead><tr><th>Registro</th><th>Propietario</th><th>Antigüedad</th><th>Riesgo</th><th>Estado</th></tr></thead>
+                <tbody>
+                  <tr><td>Panel AWS</td><td>ana.garcia@empresa.com</td><td>210 días</td><td><span class="badge bg-danger">Alto</span></td><td><span class="badge bg-warning text-dark">Pendiente</span></td></tr>
+                  <tr><td>Correo corporativo</td><td>ana.garcia@empresa.com</td><td>120 días</td><td><span class="badge bg-warning text-dark">Medio</span></td><td><span class="badge bg-warning text-dark">Pendiente</span></td></tr>
+                  <tr><td>Cuenta FTP</td><td>carlos.rojas@empresa.com</td><td>95 días</td><td><span class="badge bg-secondary">Bajo</span></td><td><span class="badge bg-success">Notificado</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- VISTA: ADMIN API -->
+      <div id="main-view-admin-api" class="demo-main-view" style="display:none;">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+          <h4 class="mb-0"><i class="bi bi-braces"></i> Tokens API</h4>
+          <button class="btn btn-sm btn-primary" onclick="showToast('Demo: creación de token (solo visual).', 'info')"><i class="bi bi-plus-lg"></i> Nuevo Token</button>
+        </div>
+        <div class="card shadow-sm">
+          <div class="card-body p-0">
+            <div class="table-responsive">
+              <table class="table table-hover align-middle mb-0">
+                <thead><tr><th>Nombre</th><th>Prefijo</th><th>Creado</th><th>Último uso</th><th>Estado</th></tr></thead>
+                <tbody>
+                  <tr><td>Integración CI/CD</td><td><code>tk_live_...9f2a</code></td><td class="text-muted small">2026-03-01</td><td class="text-muted small">Hace 1 h</td><td><span class="badge bg-success">Activo</span></td></tr>
+                  <tr><td>Monitoreo</td><td><code>tk_live_...a31b</code></td><td class="text-muted small">2026-02-10</td><td class="text-muted small">Hace 5 días</td><td><span class="badge bg-success">Activo</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- VISTA: ADMIN DEVICES -->
+      <div id="main-view-admin-devices" class="demo-main-view" style="display:none;">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+          <h4 class="mb-0"><i class="bi bi-laptop"></i> Dispositivos</h4>
+        </div>
+        <div class="card shadow-sm">
+          <div class="card-body p-0">
+            <div class="table-responsive">
+              <table class="table table-hover align-middle mb-0">
+                <thead><tr><th>Usuario</th><th>Dispositivo</th><th>Navegador</th><th>IP</th><th>Último acceso</th><th>Estado</th></tr></thead>
+                <tbody>
+                  <tr><td>ana.garcia@empresa.com</td><td>Windows 10</td><td>Chrome 146</td><td class="text-muted small">10.0.0.5</td><td class="text-muted small">Ahora</td><td><span class="badge bg-success">Confiable</span></td></tr>
+                  <tr><td>carlos.rojas@empresa.com</td><td>Windows 11</td><td>Edge 145</td><td class="text-muted small">10.0.0.12</td><td class="text-muted small">Hace 1 h</td><td><span class="badge bg-success">Confiable</span></td></tr>
+                  <tr><td>maria.lopez@empresa.com</td><td>macOS</td><td>Safari 18</td><td class="text-muted small">10.0.0.21</td><td class="text-muted small">Ayer</td><td><span class="badge bg-warning text-dark">Pendiente</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- VISTA: ADMIN SSO -->
+      <div id="main-view-admin-sso" class="demo-main-view" style="display:none;">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+          <h4 class="mb-0"><i class="bi bi-shield-lock"></i> Configuración SSO (SAML)</h4>
+        </div>
+        <div class="card shadow-sm">
+          <div class="card-body">
+            <div class="form-check form-switch mb-3">
+              <input class="form-check-input" type="checkbox" id="ssoEnabled">
+              <label class="form-check-label" for="ssoEnabled">Habilitar SSO</label>
+            </div>
+            <div class="row g-3">
+              <div class="col-md-6"><label class="form-label">Entity ID</label><input class="form-control" value="https://idp.empresa.com/entity" disabled></div>
+              <div class="col-md-6"><label class="form-label">SSO URL</label><input class="form-control" value="https://idp.empresa.com/sso" disabled></div>
+              <div class="col-12"><label class="form-label">Certificado X.509</label><textarea class="form-control font-monospace" rows="3" disabled>-----BEGIN CERTIFICATE----- (demo) -----END CERTIFICATE-----</textarea></div>
+            </div>
+            <button class="btn btn-primary mt-3" onclick="showToast('Demo: configuración SSO solo visual.', 'warning')"><i class="bi bi-check-lg me-1"></i> Guardar</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- VISTA: ADMIN SMTP -->
+      <div id="main-view-admin-smtp" class="demo-main-view" style="display:none;">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+          <h4 class="mb-0"><i class="bi bi-envelope-gear"></i> SMTP y Notificaciones</h4>
+        </div>
+        <div class="card shadow-sm">
+          <div class="card-body">
+            <div class="row g-3">
+              <div class="col-md-6"><label class="form-label">Servidor SMTP</label><input class="form-control" placeholder="smtp.empresa.com"></div>
+              <div class="col-md-3"><label class="form-label">Puerto</label><input class="form-control" value="587"></div>
+              <div class="col-md-3"><label class="form-label">Cifrado</label><select class="form-select"><option>STARTTLS</option><option>SSL/TLS</option><option>Ninguno</option></select></div>
+              <div class="col-md-6"><label class="form-label">Usuario</label><input class="form-control" placeholder="notificaciones@empresa.com"></div>
+              <div class="col-md-6"><label class="form-label">Remitente</label><input class="form-control" placeholder="TICO BOX <noreply@empresa.com>"></div>
+            </div>
+            <div class="d-flex gap-2 mt-3">
+              <button class="btn btn-primary" onclick="showToast('Demo: configuración SMTP solo visual.', 'warning')"><i class="bi bi-check-lg me-1"></i> Guardar</button>
+              <button class="btn btn-outline-secondary" onclick="showToast('Demo: envío de prueba no disponible.', 'info')"><i class="bi bi-send me-1"></i> Enviar prueba</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- VISTA: ADMIN LICENSE -->
+      <div id="main-view-admin-license" class="demo-main-view" style="display:none;">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+          <h4 class="mb-0"><i class="bi bi-patch-check"></i> Licencia</h4>
+        </div>
+        <div class="card shadow-sm">
+          <div class="card-body">
+            <div class="row g-3">
+              <div class="col-md-6">
+                <div class="p-3 rounded border bg-light">
+                  <div class="small text-muted">Plan</div>
+                  <div class="fw-bold fs-5">Enterprise (Demo)</div>
+                </div>
+              </div>
+              <div class="col-md-6">
+                <div class="p-3 rounded border bg-light">
+                  <div class="small text-muted">Estado</div>
+                  <div class="fw-bold fs-5 text-success">Activa</div>
+                </div>
+              </div>
+              <div class="col-md-6">
+                <div class="p-3 rounded border bg-light">
+                  <div class="small text-muted">Usuarios permitidos</div>
+                  <div class="fw-bold fs-5">100</div>
+                </div>
+              </div>
+              <div class="col-md-6">
+                <div class="p-3 rounded border bg-light">
+                  <div class="small text-muted">Vence</div>
+                  <div class="fw-bold fs-5">2026-12-31</div>
+                </div>
+              </div>
+            </div>
+            <button class="btn btn-outline-primary mt-3" onclick="showToast('Demo: activación de licencia no disponible.', 'info')"><i class="bi bi-key me-1"></i> Activar licencia</button>
+          </div>
+        </div>
+      </div>
+
+    </div> <!-- /container-fluid -->
+  </div> <!-- /main-content -->
+
+  <!-- Modal: Ver contraseña (detalle) -->
+  <div class="modal fade" id="viewEntryModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title"><i class="bi bi-eye me-2 text-primary"></i><span id="viewEntryTitle">Detalle</span></h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+        </div>
+        <div class="modal-body">
+          <div class="row g-3">
+            <div class="col-md-6 view-block"><div class="view-label">Nombre</div><div class="view-value" id="viewName"></div></div>
+            <div class="col-md-6 view-block"><div class="view-label">Carpeta</div><div class="view-value" id="viewFolder"></div></div>
+            <div class="col-md-6 view-block"><div class="view-label">Usuario / Correo</div><div class="view-value mono" id="viewUsername"></div></div>
+            <div class="col-md-6 view-block"><div class="view-label">URL</div><div class="view-value" id="viewUrl"></div></div>
+            <div class="col-12 view-block">
+              <div class="view-label">Contraseña</div>
+              <div class="d-flex align-items-center gap-2">
+                <div class="view-value mono flex-grow-1" id="viewPassword" data-revealed="false">••••••••••••</div>
+                <button class="btn btn-sm btn-outline-secondary" type="button" onclick="toggleViewPassword()" title="Mostrar/Ocultar"><i class="bi bi-eye" id="viewPasswordIcon"></i></button>
+                <button class="btn btn-sm btn-outline-secondary" type="button" onclick="copyViewPassword()" title="Copiar"><i class="bi bi-clipboard"></i></button>
+              </div>
+            </div>
+            <div class="col-md-6 view-block"><div class="view-label">Categoría</div><div class="view-value" id="viewCategory"></div></div>
+            <div class="col-md-6 view-block"><div class="view-label">Favorita</div><div class="view-value" id="viewFavorite"></div></div>
+            <div class="col-12 view-block"><div class="view-label">Notas</div><div class="view-value" id="viewNotes"></div></div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cerrar</button>
+          <button type="button" class="btn btn-primary" id="viewEditBtn"><i class="bi bi-pencil me-1"></i>Editar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Crear/Editar contraseña -->
+  <div class="modal fade" id="entryModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="entryModalTitle"><i class="bi bi-plus-lg me-2 text-primary"></i>Nueva Contraseña</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+        </div>
+        <div class="modal-body">
+          <form id="entryForm" novalidate>
+            <input type="hidden" id="entryId">
+            <div class="row g-3">
+              <div class="col-md-6">
+                <label class="form-label">Nombre <span class="text-danger">*</span></label>
+                <input type="text" class="form-control" id="entryName" required placeholder="Ej: Correo corporativo">
+                <div class="invalid-feedback">El nombre es obligatorio.</div>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label">Carpeta</label>
+                <select class="form-select" id="entryFolder"></select>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label">Usuario / Correo</label>
+                <input type="text" class="form-control" id="entryUsername" placeholder="usuario@empresa.com">
+              </div>
+              <div class="col-md-6">
+                <label class="form-label">URL</label>
+                <input type="url" class="form-control" id="entryUrl" placeholder="https://...">
+              </div>
+              <div class="col-md-8">
+                <label class="form-label">Contraseña <span class="text-danger">*</span></label>
+                <div class="input-group">
+                  <input type="password" class="form-control font-monospace" id="entryPassword" required placeholder="Contraseña">
+                  <button class="btn btn-outline-secondary" type="button" onclick="toggleEntryPassword()" title="Mostrar/Ocultar"><i class="bi bi-eye" id="entryPasswordIcon"></i></button>
+                  <button class="btn btn-outline-primary" type="button" onclick="generateIntoEntry()" title="Generar"><i class="bi bi-dice-6"></i></button>
+                </div>
+                <div class="invalid-feedback">La contraseña es obligatoria.</div>
+                <div class="mt-2">
+                  <div class="progress" style="height:6px;">
+                    <div class="progress-bar" id="entryStrengthBar" role="progressbar" style="width:0%"></div>
+                  </div>
+                  <small class="text-muted" id="entryStrengthText">Fortaleza: —</small>
+                </div>
+              </div>
+              <div class="col-md-4">
+                <label class="form-label">Categoría</label>
+                <select class="form-select" id="entryCategory">
+                  <option value="">Sin categoría</option>
+                  <option value="Trabajo">Trabajo</option>
+                  <option value="Finanzas">Finanzas</option>
+                  <option value="Redes sociales">Redes sociales</option>
+                  <option value="Personal">Personal</option>
+                  <option value="Infraestructura">Infraestructura</option>
+                </select>
+              </div>
+              <div class="col-12">
+                <label class="form-label">Notas</label>
+                <textarea class="form-control" id="entryNotes" rows="3" placeholder="Notas opcionales..."></textarea>
+              </div>
+              <div class="col-12">
+                <div class="form-check">
+                  <input class="form-check-input" type="checkbox" id="entryFavorite">
+                  <label class="form-check-label" for="entryFavorite"><i class="bi bi-star text-warning me-1"></i>Marcar como favorita</label>
+                </div>
+              </div>
+            </div>
+          </form>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+          <button type="button" class="btn btn-primary" onclick="saveEntry()"><i class="bi bi-check-lg me-1"></i>Guardar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Carpeta -->
+  <div class="modal fade" id="folderModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="folderModalTitle"><i class="bi bi-folder-plus me-2 text-primary"></i>Nueva Carpeta</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" id="folderId">
+          <label class="form-label">Nombre <span class="text-danger">*</span></label>
+          <input type="text" class="form-control" id="folderName" placeholder="Ej: Infraestructura">
+          <div class="invalid-feedback">El nombre es obligatorio.</div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+          <button class="btn btn-primary" onclick="saveFolder()"><i class="bi bi-check-lg me-1"></i>Guardar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Categoría (demo visual) -->
+  <div class="modal fade" id="categoryModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title"><i class="bi bi-tag me-2 text-primary"></i>Nueva Categoría</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <label class="form-label">Nombre</label>
+          <input type="text" class="form-control" id="categoryName" placeholder="Ej: Producción">
+          <div class="small text-muted mt-2">Demo: la categoría se agrega a la lista local de esta sesión.</div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+          <button class="btn btn-primary" onclick="saveCategory()"><i class="bi bi-check-lg me-1"></i>Guardar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Usuario -->
+  <div class="modal fade" id="userModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="userModalTitle"><i class="bi bi-person-plus me-2 text-primary"></i>Nuevo Usuario</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <form id="userForm" novalidate>
+            <input type="hidden" id="userId">
+            <div class="mb-3">
+              <label class="form-label">Nombre <span class="text-danger">*</span></label>
+              <input type="text" class="form-control" id="userName" required>
+              <div class="invalid-feedback">El nombre es obligatorio.</div>
+            </div>
+            <div class="mb-3">
+              <label class="form-label">Correo <span class="text-danger">*</span></label>
+              <input type="email" class="form-control" id="userEmail" required>
+              <div class="invalid-feedback">Ingresa un correo válido.</div>
+            </div>
+            <div class="row g-3">
+              <div class="col-md-6">
+                <label class="form-label">Rol</label>
+                <select class="form-select" id="userRole">
+                  <option value="user">Usuario</option>
+                  <option value="admin">Administrador</option>
+                  <option value="superadmin">Superadmin</option>
+                </select>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label">Estado</label>
+                <select class="form-select" id="userStatus">
+                  <option value="Activo">Activo</option>
+                  <option value="Inactivo">Inactivo</option>
+                </select>
+              </div>
+            </div>
+          </form>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+          <button class="btn btn-primary" onclick="saveUser()"><i class="bi bi-check-lg me-1"></i>Guardar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Grupo -->
+  <div class="modal fade" id="groupModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="groupModalTitle"><i class="bi bi-diagram-3 me-2 text-primary"></i>Nuevo Grupo</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" id="groupId">
+          <div class="mb-3">
+            <label class="form-label">Nombre <span class="text-danger">*</span></label>
+            <input type="text" class="form-control" id="groupName">
+            <div class="invalid-feedback">El nombre es obligatorio.</div>
+          </div>
+          <div class="mb-0">
+            <label class="form-label">Descripción</label>
+            <textarea class="form-control" id="groupDesc" rows="2"></textarea>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+          <button class="btn btn-primary" onclick="saveGroup()"><i class="bi bi-check-lg me-1"></i>Guardar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Confirmar eliminación -->
+  <div class="modal fade" id="confirmDeleteModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title"><i class="bi bi-exclamation-triangle text-danger me-2"></i>Confirmar eliminación</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <p class="mb-0" id="confirmDeleteText">¿Seguro que deseas eliminar este elemento?</p>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+          <button class="btn btn-danger" id="confirmDeleteBtn"><i class="bi bi-trash3 me-1"></i>Eliminar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Generador de contraseñas (real-like) -->
+  <div class="modal fade" id="passwordGeneratorModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title"><i class="bi bi-dice-6 me-2 text-primary"></i>Generador de Contraseñas</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <div class="input-group mb-3">
+            <input type="text" class="form-control font-monospace" id="genOutput" readonly>
+            <button class="btn btn-outline-secondary" type="button" onclick="copyGenerated()" title="Copiar"><i class="bi bi-clipboard"></i></button>
+            <button class="btn btn-outline-primary" type="button" onclick="generatePassword()" title="Regenerar"><i class="bi bi-arrow-clockwise"></i></button>
+          </div>
+          <div class="mb-3">
+            <label class="form-label d-flex justify-content-between"><span>Longitud</span><span id="genLengthValue">16</span></label>
+            <input type="range" class="form-range" id="genLength" min="8" max="64" value="16" oninput="document.getElementById('genLengthValue').textContent=this.value; generatePassword();">
+          </div>
+          <div class="row g-2">
+            <div class="col-6"><div class="form-check"><input class="form-check-input" type="checkbox" id="genUpper" checked onchange="generatePassword()"><label class="form-check-label" for="genUpper">Mayúsculas (A-Z)</label></div></div>
+            <div class="col-6"><div class="form-check"><input class="form-check-input" type="checkbox" id="genLower" checked onchange="generatePassword()"><label class="form-check-label" for="genLower">Minúsculas (a-z)</label></div></div>
+            <div class="col-6"><div class="form-check"><input class="form-check-input" type="checkbox" id="genNums" checked onchange="generatePassword()"><label class="form-check-label" for="genNums">Números (0-9)</label></div></div>
+            <div class="col-6"><div class="form-check"><input class="form-check-input" type="checkbox" id="genSyms" checked onchange="generatePassword()"><label class="form-check-label" for="genSyms">Símbolos (!@#...)</label></div></div>
+          </div>
+          <div class="mt-3">
+            <div class="progress" style="height:6px;"><div class="progress-bar" id="genStrengthBar" style="width:0%"></div></div>
+            <small class="text-muted" id="genStrengthText">Fortaleza: —</small>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-outline-secondary" data-bs-dismiss="modal">Cerrar</button>
+          <button class="btn btn-primary" onclick="useGeneratedPassword()"><i class="bi bi-check-lg me-1"></i>Usar en formulario</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toasts -->
+  <div class="toast-container position-fixed top-0 end-0 p-3" id="toastContainer"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="./demo.js"></script>
+</body>
+</html>
+

@@ -1,0 +1,9 @@
+services:
+  demo:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tico-box-demo
+    ports:
+      - "8080:80"
+    restart: unless-stopped
