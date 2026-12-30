@@ -115,7 +115,11 @@
     overlay.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
     cancelBtn.addEventListener('click', cleanup);
-    window.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') cleanup(); }, { once: true });
+    window.addEventListener('keydown', function onKey(ev) {
+      if (ev.key !== 'Escape') return;
+      window.removeEventListener('keydown', onKey);
+      cleanup();
+    });
   }
 
   function parseSecret(text) {

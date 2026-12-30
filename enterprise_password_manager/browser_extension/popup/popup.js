@@ -6,6 +6,7 @@ let currentHostname = '';
 let activeTab = 'all';
 let matchedEntries = [];
 let allEntries = [];
+let pendingSave = null;
 let listRings = [];
 let listRingsTimer = null;
 let theme = 'light';
@@ -60,6 +61,22 @@ async function copyToClipboard(text) {
   return legacy();
 }
 
+// Copia, lo confirma en el botón y, si es secreto, programa su borrado.
+async function copyWithFeedback(btn, text, secret) {
+  const ok = await copyToClipboard(text);
+  if (ok && secret) await send({ type: 'scheduleClipboardClear', text });
+  if (btn.dataset.copied) return;
+  const { innerHTML, title } = btn;
+  btn.dataset.copied = '1';
+  btn.textContent = ok ? '✓' : '✗';
+  btn.title = !ok ? 'No se pudo copiar' : secret ? 'Copiado. Se borrará en 30 segundos.' : 'Copiado';
+  setTimeout(() => {
+    btn.innerHTML = innerHTML;
+    btn.title = title;
+    delete btn.dataset.copied;
+  }, 1500);
+}
+
 function showView(name) {
   ['login', 'main'].forEach((v) => ($('view-' + v).hidden = v !== name));
 }
@@ -97,15 +114,15 @@ async function init() {
     if (!listRingsTimer) listRingsTimer = setInterval(tickListRings, 1000);
     return;
   }
+  if (status.serverError) {
+    showView('login');
+    setError('loginError', status.serverError);
+    return;
+  }
   // Sin sesión detectada: redirige automáticamente a la página de inicio de sesión.
   if (status.serverUrl) {
     chrome.tabs.create({ url: status.serverUrl + '/auth/login/' });
     window.close();
-    return;
-  }
-  if (status.serverError) {
-    showView('login');
-    setError('loginError', status.serverError);
     return;
   }
   showView('login');
@@ -127,7 +144,8 @@ async function loadMain() {
 async function loadPending() {
   if (!currentTab) return;
   const res = await send({ type: 'getPendingSave', tabId: currentTab.id });
-  if (res.ok && res.pending) {
+  pendingSave = (res.ok && res.pending) || null;
+  if (pendingSave) {
     $('pendingCard').hidden = false;
     $('pendingName').value = res.pending.name || res.pending.hostname || '';
     $('pendingUsername').value = res.pending.username || '';
@@ -228,6 +246,7 @@ function renderList() {
         const text = (res.ok && res.entry && res.entry.totp) || code.textContent || '';
         if (text && /^\d{6}$/.test(text)) {
           const copied = await copyToClipboard(text);
+          if (copied) await send({ type: 'scheduleClipboardClear', text });
           copyBtn.textContent = copied ? '¡Copiado!' : 'No se pudo copiar';
           setTimeout(() => { copyBtn.textContent = 'Copiar 2FA'; }, 1500);
         } else {
@@ -289,7 +308,7 @@ function renderList() {
     copyUserBtn.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-3.31 0-8 1.67-8 5v1h16v-1c0-3.33-4.69-5-8-5z"/></svg>';
     copyUserBtn.addEventListener('click', async () => {
       const res = await send({ type: 'getEntry', id: entry.id });
-      if (res.ok && res.entry.username) await copyToClipboard(res.entry.username);
+      if (res.ok && res.entry.username) await copyWithFeedback(copyUserBtn, res.entry.username);
       else setError('mainError', 'No hay usuario que copiar.');
     });
     acts.appendChild(copyUserBtn);
@@ -300,7 +319,7 @@ function renderList() {
     copyPwdBtn.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M18 8h-1V6a5 5 0 0 0-10 0v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zm-6 9a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm3-9H9V6a3 3 0 0 1 6 0z"/></svg>';
     copyPwdBtn.addEventListener('click', async () => {
       const res = await send({ type: 'getEntry', id: entry.id });
-      if (res.ok && res.entry.password) await copyToClipboard(res.entry.password);
+      if (res.ok && res.entry.password) await copyWithFeedback(copyPwdBtn, res.entry.password, true);
       else setError('mainError', 'No hay contraseña que copiar.');
     });
     acts.appendChild(copyPwdBtn);
@@ -346,12 +365,14 @@ $('homeBtn').addEventListener('click', async () => {
 
 // ---------- Guardar ----------
 $('pendingSaveBtn').addEventListener('click', async () => {
-  await saveNew({
+  // La URL es la del formulario: tras entrar, la pestaña ya está en otra página.
+  const saved = await saveNew({
     name: $('pendingName').value.trim() || 'Acceso',
-    url: currentTab ? currentTab.url : '',
+    url: pendingSave ? pendingSave.url : '',
     username: $('pendingUsername').value,
     password: $('pendingPassword').value,
-  });
+  }, { mergeByUrl: true });
+  if (!saved) return;
   if (currentTab) await send({ type: 'clearPendingSave', tabId: currentTab.id });
   $('pendingCard').hidden = true;
 });
@@ -366,7 +387,7 @@ $('newToggleBtn').addEventListener('click', () => {
   f.hidden = !f.hidden;
   if (!f.hidden) {
     $('newName').value = currentHostname ? currentHostname.replace(/^www\./, '').split('.')[0] : '';
-    $('newUrl').value = currentTab ? currentTab.url : '';
+    $('newUrl').value = currentHostname ? currentTab.url : '';
   }
 });
 
@@ -382,31 +403,33 @@ $('generateBtn').addEventListener('click', async () => {
 
 $('newForm').addEventListener('submit', async (ev) => {
   ev.preventDefault();
-  await saveNew({
+  const saved = await saveNew({
     name: $('newName').value || 'Acceso',
     url: $('newUrl').value,
     username: $('newUsername').value,
     password: $('newPassword').value,
   });
+  if (!saved) return;
   $('newForm').hidden = true;
   $('newToggleBtn').textContent = '+ Añadir acceso';
   await loadMain();
 });
 
-async function saveNew(entry) {
+async function saveNew(entry, options) {
   setError('mainError', null);
-  if (!entry.password) { setError('mainError', 'La contraseña no puede estar vacía.'); return; }
+  if (!entry.password) { setError('mainError', 'La contraseña no puede estar vacía.'); return false; }
   const url = (entry.url || '').trim();
   if (url && !/^https?:\/\//i.test(url)) {
     entry.url = 'https://' + url;
   }
-  const res = await send({ type: 'saveEntry', entry, hostname: currentHostname });
-  if (res.ok) {
-    $('pendingPassword').value = '';
-    await loadMain();
-  } else {
+  const res = await send({ type: 'saveEntry', entry, hostname: currentHostname, options });
+  if (!res.ok) {
     setError('mainError', res.error || 'No se pudo guardar.');
+    return false;
   }
+  $('newForm').reset();
+  await loadMain();
+  return true;
 }
 
 // ---------- Generador de contraseñas ----------
@@ -538,7 +561,7 @@ $('shareCopyBtn').addEventListener('click', async () => {
 
 $('genCopyBtn').addEventListener('click', async () => {
   const val = $('genOutput').value;
-  if (val) await copyToClipboard(val);
+  if (val) await copyWithFeedback($('genCopyBtn'), val, true);
 });
 
 $('genUseBtn').addEventListener('click', () => {
@@ -634,7 +657,9 @@ async function tickListRings() {
 async function loadEntriesSilently() {
   const res = await send({ type: 'getEntries', hostname: currentHostname });
   if (!res.ok) return;
-  const pool = (res.all && res.all.length ? res.all : []).concat(res.matched || []);
+  matchedEntries = res.matched || [];
+  allEntries = res.all || [];
+  const pool = allEntries;
   for (const ring of listRings) {
     const entry = pool.find((e) => String(e.id) === String(ring.id));
     if (entry && ring.fg.isConnected) {
@@ -697,7 +722,7 @@ async function autoConfigurePendingQr() {
 
 $('totpCopyBtn').addEventListener('click', async () => {
   const code = $('totpCode').textContent;
-  if (code && /^\d{6}$/.test(code)) await copyToClipboard(code);
+  if (code && /^\d{6}$/.test(code)) await copyWithFeedback($('totpCopyBtn'), code, true);
 });
 
 $('totpSaveBtn').addEventListener('click', async () => {

@@ -23,14 +23,12 @@
 
   function findUsernameInput(passwordInput) {
     const form = passwordInput.closest('form');
-    const candidates = [];
-    if (form) {
-      form.querySelectorAll('input').forEach((i) => {
-        if (i === passwordInput || i.type === 'password' || i.type === 'hidden') return;
-        if (['text', 'email', 'tel', 'number'].includes(i.type) && i.offsetParent !== null) {
-          candidates.push(i);
-        }
-      });
+    let candidates = Array.from((form || document).querySelectorAll('input')).filter((i) =>
+      ['text', 'email', 'tel', 'number'].includes(i.type) && i.offsetParent !== null);
+    if (!form) {
+      // Sin <form>: solo campos anteriores a la contraseña, primero el más cercano.
+      candidates = candidates.filter((i) =>
+        i.compareDocumentPosition(passwordInput) & Node.DOCUMENT_POSITION_FOLLOWING).reverse();
     }
     candidates.sort((a, b) => scoreUsernameInput(b) - scoreUsernameInput(a));
     return candidates[0] || null;
@@ -62,10 +60,15 @@
     });
   }
 
+  // Las SPA reemplazan el formulario: el último campo usado puede ya no existir.
+  function currentPasswordInput() {
+    return lastPasswordInput && lastPasswordInput.isConnected ? lastPasswordInput : findPasswordInputs()[0];
+  }
+
   function fillFields(username, password, totp) {
-    const pwd = lastPasswordInput || findPasswordInputs()[0];
+    const pwd = currentPasswordInput();
     if (!pwd) return false;
-    const user = lastUsernameInput || findUsernameInput(pwd);
+    const user = lastUsernameInput && lastUsernameInput.isConnected ? lastUsernameInput : findUsernameInput(pwd);
     if (password) setNativeValue(pwd, password);
     if (username && user) setNativeValue(user, username);
     if (totp) {
@@ -84,7 +87,7 @@
   }
 
   function submitFormNow() {
-    const pwd = lastPasswordInput || findPasswordInputs()[0];
+    const pwd = currentPasswordInput();
     if (!pwd) return;
     const form = pwd.closest('form');
     if (form) {
@@ -104,10 +107,14 @@
       if (scope.tagName === 'FORM') break;
       scope = scope.parentElement;
     }
-    const btn = scope
-      ? scope.querySelector('button[type="submit"], input[type="submit"], button[type="button"]')
-      : null;
+    const btn = scope ? findSubmitButton(scope) : null;
     if (btn) { try { btn.click(); } catch (e) { /* ignore */ } }
+  }
+
+  const LOGIN_TEXT = /login|sign[ -]?in|ingresar|entrar|iniciar|enviar|acceder|log[ -]?in|submit/;
+
+  function buttonText(b) {
+    return ((b.textContent || '') + ' ' + (b.value || '') + ' ' + (b.title || '') + ' ' + (b.getAttribute('aria-label') || '')).toLowerCase();
   }
 
   function findSubmitButton(form) {
@@ -116,8 +123,7 @@
     const hay = form.querySelectorAll('button');
     for (const b of hay) {
       if (b.type === 'button' || b.type === 'submit') {
-        const t = ((b.textContent || '') + ' ' + (b.title || '') + ' ' + (b.getAttribute('aria-label') || '')).toLowerCase();
-        if (/login|sign[ -]?in|ingresar|entrar|iniciar|enviar|acceder|log[ -]?in|submit/.test(t)) return b;
+        if (LOGIN_TEXT.test(buttonText(b))) return b;
       }
     }
     return null;
@@ -158,7 +164,9 @@
     `;
     document.documentElement.appendChild(style);
 
-    btn.addEventListener('click', async () => {
+    // isTrusted: la propia página no puede simular clics para extraer contraseñas.
+    btn.addEventListener('click', async (ev) => {
+      if (!ev.isTrusted) return;
       if (!list.hidden) { list.hidden = true; return; }
       list.hidden = false;
       list.innerHTML = '<div class="ticolvide-empty">Cargando…</div>';
@@ -190,7 +198,8 @@
             badge.textContent = 'Compartido';
             b.appendChild(badge);
           }
-          b.addEventListener('click', async () => {
+          b.addEventListener('click', async (ev) => {
+            if (!ev.isTrusted) return;
             list.hidden = true;
             try {
               const d = await chrome.runtime.sendMessage({ type: 'getEntry', id: entry.id });
@@ -205,7 +214,8 @@
           list.appendChild(b);
         }
       } catch (e) {
-        list.innerHTML = '<div class="ticolvide-err">' + (e.message || 'Error de conexión') + '</div>';
+        list.innerHTML = '<div class="ticolvide-err"></div>';
+        list.firstChild.textContent = e.message || 'Error de conexión';
       }
     });
 
@@ -223,7 +233,7 @@
   }
 
   // ---------- Detección de guardado ----------
-  function captureForm(form, passwordInput) {
+  function captureForm(passwordInput) {
     const usernameInput = findUsernameInput(passwordInput);
     const username = usernameInput && usernameInput.value ? usernameInput.value : '';
     const password = passwordInput.value;
@@ -238,14 +248,37 @@
     };
   }
 
+  let lastDetected = '';
+
+  function detectSave(root) {
+    // Con varias contraseñas (cambio de clave, registro) la última es la nueva.
+    const pwd = Array.from(root.querySelectorAll('input[type="password"]')).filter((i) => i.value).pop();
+    const data = pwd && captureForm(pwd);
+    if (!data) return;
+    // Un mismo envío puede generar clic, Enter y submit: se avisa una sola vez.
+    const key = data.username + '\n' + data.password;
+    if (key === lastDetected) return;
+    lastDetected = key;
+    chrome.runtime.sendMessage({ type: 'saveDetected', data }).catch(() => {});
+  }
+
   document.addEventListener('submit', (ev) => {
     const form = ev.target;
     if (!(form instanceof HTMLFormElement)) return;
-    const pwd = form.querySelector('input[type="password"]');
-    if (!pwd) return;
-    const data = captureForm(form, pwd);
-    if (data) {
-      chrome.runtime.sendMessage({ type: 'saveDetected', data }).catch(() => {});
+    detectSave(form);
+  }, true);
+
+  // Inicios de sesión que no envían un <form> (SPA): botón de entrar o Enter.
+  document.addEventListener('click', (ev) => {
+    if (!ev.isTrusted || !(ev.target instanceof Element)) return;
+    const btn = ev.target.closest('button, input[type="submit"], input[type="button"], [role="button"]');
+    if (btn && LOGIN_TEXT.test(buttonText(btn))) detectSave(btn.closest('form') || document);
+  }, true);
+
+  document.addEventListener('keydown', (ev) => {
+    if (!ev.isTrusted || ev.key !== 'Enter') return;
+    if (ev.target instanceof HTMLInputElement && ev.target.type === 'password') {
+      detectSave(ev.target.closest('form') || document);
     }
   }, true);
 

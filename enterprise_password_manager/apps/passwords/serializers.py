@@ -52,21 +52,34 @@ class PasswordEntryListSerializer(serializers.ModelSerializer):
         ]
 
     def get_has_totp(self, obj):
-        return obj.has_totp
+        return bool(self.get_totp(obj))
 
     def get_totp(self, obj):
-        return obj.get_current_totp() or ''
+        # Se guarda en el objeto: cada descifrado Argon2 es costoso.
+        if not hasattr(obj, '_current_totp'):
+            try:
+                obj._current_totp = obj.get_current_totp()
+            except Exception:
+                obj._current_totp = ''
+        return obj._current_totp
+
+    def _received_share(self, obj):
+        """Compartición por la que el usuario ve el registro; None si es suyo."""
+        user = self.context['request'].user
+        if obj.vault.user_id == user.pk:
+            return None
+        return Share.objects.filter(
+            Q(shared_with_user=user) | Q(shared_with_group__members=user),
+            Q(expires_at__isnull=True) | Q(expires_at__gt=timezone.now()),
+            entry=obj, is_revoked=False,
+        ).select_related('shared_by').first()
 
     def get_shared_by_email(self, obj):
-        share = Share.objects.filter(entry=obj, is_revoked=False).filter(
-            Q(expires_at__isnull=True) | Q(expires_at__gt=timezone.now())
-        ).first()
+        share = self._received_share(obj)
         return share.shared_by.email if share else None
 
     def get_permission(self, obj):
-        share = Share.objects.filter(entry=obj, is_revoked=False).filter(
-            Q(expires_at__isnull=True) | Q(expires_at__gt=timezone.now())
-        ).first()
+        share = self._received_share(obj)
         return share.permission if share else None
 
 

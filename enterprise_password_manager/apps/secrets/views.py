@@ -23,6 +23,15 @@ FORM_MAP = {
 }
 
 
+def _active_shares_for(user):
+    """Comparticiones vigentes que recibe el usuario, directas o por grupo."""
+    return SecretShare.objects.filter(
+        Q(expires_at__isnull=True) | Q(expires_at__gt=timezone.now()),
+        Q(shared_with_user=user) | Q(shared_with_group__members=user),
+        is_revoked=False,
+    ).distinct()
+
+
 @login_required
 def secret_list(request):
     my_secrets = Secret.objects.filter(user=request.user, is_deleted=False, is_obsolete=False)
@@ -36,10 +45,7 @@ def secret_list(request):
             threshold = now + timedelta(days=EXPIRY_WARNING_DAYS)
             my_secrets = my_secrets.filter(expires_at__isnull=False, expires_at__gte=now, expires_at__lte=threshold)
 
-    user_group_ids = list(request.user.groups.values_list('pk', flat=True))
-    shared_to_me = SecretShare.objects.filter(
-        Q(is_revoked=False),
-        Q(shared_with_user=request.user) | Q(shared_with_group__in=user_group_ids),
+    shared_to_me = _active_shares_for(request.user).filter(
         secret__is_deleted=False,
         secret__is_obsolete=False,
     ).select_related('shared_by', 'secret')
@@ -227,11 +233,7 @@ def secret_detail(request, pk):
     is_owner = secret.user == request.user
     user_share = None
     if not is_owner:
-        user_group_ids = list(request.user.groups.values_list('pk', flat=True))
-        user_share = SecretShare.objects.filter(
-            Q(secret=secret) & Q(is_revoked=False) &
-            (Q(shared_with_user=request.user) | Q(shared_with_group__in=user_group_ids))
-        ).first()
+        user_share = _active_shares_for(request.user).filter(secret=secret).first()
         if not user_share:
             from django.http import Http404
             raise Http404
@@ -261,13 +263,8 @@ def secret_share(request, pk):
     is_owner = secret.user == request.user
 
     if not is_owner:
-        user_group_ids = list(request.user.groups.values_list('pk', flat=True))
-        can_reshare = SecretShare.objects.filter(
-            secret=secret, is_revoked=False, permission='reshare'
-        ).filter(
-            Q(expires_at__isnull=True) | Q(expires_at__gt=timezone.now())
-        ).filter(
-            Q(shared_with_user=request.user) | Q(shared_with_group__in=user_group_ids)
+        can_reshare = _active_shares_for(request.user).filter(
+            secret=secret, permission='reshare'
         ).exists()
         if not can_reshare:
             raise PermissionDenied(_('No tienes permiso para compartir este secreto.'))

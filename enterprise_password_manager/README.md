@@ -340,3 +340,7 @@ Recomendaciones de producción:
 Carpeta `browser_extension/` (Manifest V3) con `popup`, `options`, `content`,
 `lib` e `icons`. Permite autocompletar credenciales desde la bóveda del usuario
 usando la sesión del sitio. No almacena secretos por sí misma.
+
+- El acceso caduca con la sesión web del usuario.
+- Las contraseñas y códigos copiados se borran del portapapeles a los 30 segundos,
+  salvo que se haya copiado otra cosa (por eso pide leer el portapapeles).

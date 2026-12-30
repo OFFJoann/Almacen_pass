@@ -10,9 +10,9 @@
             <div class="card-body p-4">
                 <h4 class="card-title mb-4"><i class="bi bi-upload"></i> Importar Contraseñas</h4>
                 <div class="alert alert-info">
-                    <i class="bi bi-info-circle"></i> Formatos soportados: Bitwarden JSON, KeePass XML, RoboForm CSV, CSV
+                    <i class="bi bi-info-circle"></i> Formatos soportados: Bitwarden JSON, KeePass XML, RoboForm CSV, Keeper CSV (columnas Nombre, Usuario, Clave, Link), CSV
                 </div>
-                <form method="post" enctype="multipart/form-data" novalidate>
+                <form method="post" enctype="multipart/form-data" id="importForm" novalidate>
                     {% csrf_token %}
                     <div class="mb-3">
                         <label class="form-label">{{ form.source.label }}</label>
@@ -30,4 +30,39 @@
         </div>
     </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    document.getElementById('importForm').addEventListener('submit', async function (ev) {
+        ev.preventDefault();
+        const btn = this.querySelector('button[type="submit"]');
+        const label = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Importando…';
+        let result;
+        try {
+            const res = await fetch(this.action, {
+                method: 'POST',
+                body: new FormData(this),
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            });
+            if (res.status === 413) {
+                result = { message: 'El archivo es demasiado grande. Divídelo en partes más pequeñas.' };
+            } else {
+                result = await res.json();
+            }
+        } catch (e) {
+            // Corte de red o de tiempo, o sesión vencida: no hay respuesta JSON.
+            result = { message: 'El servidor no confirmó la importación: pudo tardar demasiado o tu sesión venció. Revisa tu bóveda antes de reintentar.' };
+        }
+        btn.disabled = false;
+        btn.innerHTML = label;
+        if (result.ok) {
+            ticoSuccess(result.message, function () { window.location.href = "{% url 'passwords:vault' %}"; });
+        } else {
+            ticoError(result.message);
+        }
+    });
+</script>
 {% endblock %}

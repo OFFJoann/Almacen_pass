@@ -4,6 +4,7 @@ import uuid
 from django.conf import settings
 from django.urls import reverse
 from django.utils import timezone
+from rest_framework.authtoken.models import Token
 
 from apps.audit.models import AuditLog
 from apps.notifications.models import Notification
@@ -309,6 +310,7 @@ def reject_device(device, by, note=''):
     device.save(update_fields=['status', 'reviewed_by', 'reviewed_at', 'review_note'])
 
     ActiveSession.objects.filter(user=device.user).delete()
+    Token.objects.filter(user=device.user).delete()
 
     audit_device(
         'DEVICE_REJECTED', device, actor=by,
@@ -332,6 +334,7 @@ def revoke_device(device, by, note=''):
     device.save(update_fields=['status', 'reviewed_by', 'reviewed_at', 'review_note'])
 
     ActiveSession.objects.filter(user=device.user).delete()
+    Token.objects.filter(user=device.user).delete()
 
     audit_device(
         'DEVICE_REVOKED', device, actor=by,

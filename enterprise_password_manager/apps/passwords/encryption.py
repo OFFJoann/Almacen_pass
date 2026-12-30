@@ -146,20 +146,24 @@ def generate_password(length=20, use_upper=True, use_lower=True, use_digits=True
     return password
 
 
+# Palabras inventadas pero pronunciables: 3 sílabas de 14 x 5 letras (343.000
+# posibles) resisten mucho más que elegir de una lista corta. La extensión usa lo mismo.
+_CONSONANTS = 'bcdfglmnprstvz'
+_VOWELS = 'aeiou'
+_SYLLABLES = 3
+
+
 def generate_passphrase(num_words=4, separator='-'):
     import secrets
-    word_list = [
-        'alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf',
-        'hotel', 'india', 'juliett', 'kilo', 'lima', 'mike', 'november',
-        'oscar', 'papa', 'quebec', 'romeo', 'sierra', 'tango', 'uniform',
-        'victor', 'whiskey', 'xray', 'yankee', 'zulu',
-        'cloud', 'storm', 'river', 'mountain', 'forest', 'ocean', 'desert',
-        'eagle', 'hawk', 'wolf', 'bear', 'falcon', 'phoenix', 'dragon',
-        'ruby', 'sapphire', 'emerald', 'diamond', 'amber', 'jade', 'opal',
-        'crimson', 'azure', 'golden', 'silver', 'bronze', 'ivory', 'violet',
-    ]
-    words = [secrets.choice(word_list) for _ in range(num_words)]
-    return separator.join(words)
+    return separator.join(
+        ''.join(secrets.choice(_CONSONANTS) + secrets.choice(_VOWELS) for _ in range(_SYLLABLES))
+        for _ in range(num_words)
+    )
+
+
+def passphrase_entropy(num_words):
+    import math
+    return round(num_words * _SYLLABLES * math.log2(len(_CONSONANTS) * len(_VOWELS)), 2)
 
 
 def calculate_entropy(password):

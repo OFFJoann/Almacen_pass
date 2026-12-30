@@ -12,7 +12,6 @@ def add_expiry_check_schedule(apps, schema_editor):
 
     interval, _ = IntervalSchedule.objects.get_or_create(
         every=3600, period='seconds',
-        defaults={'name': 'Cada hora'},
     )
     PeriodicTask.objects.get_or_create(
         name='check-expiry-hourly',

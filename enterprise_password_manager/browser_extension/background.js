@@ -1,5 +1,5 @@
 // TICO BOX - background (service worker MV3)
-const DEFAULT_SERVER_URL = 'https://ticobox.sociabpo.com';
+const DEFAULT_SERVER_URL = 'https://ticobox.umo.com.co';
 const LEGACY_DEFAULT_SERVER_URL = 'https://ticobox.sociabpo.com';
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -7,7 +7,7 @@ chrome.runtime.onInstalled.addListener(() => {
     let url = s.serverUrl;
     if (!url || url === LEGACY_DEFAULT_SERVER_URL) {
       url = DEFAULT_SERVER_URL;
-      chrome.storage.sync.set({ serverUrl: url });
+      setServerUrl(url);
     }
   });
   updateStateIconFromStorage();
@@ -16,6 +16,14 @@ chrome.runtime.onInstalled.addListener(() => {
 chrome.runtime.onStartup.addListener(() => {
   updateStateIconFromStorage();
 });
+
+// El token pertenece al servidor que lo emitió: no se envía a otro.
+async function setServerUrl(url) {
+  if (url !== (await chrome.storage.sync.get(['serverUrl'])).serverUrl) {
+    await chrome.storage.local.remove(['token', 'email', 'full_name', 'sessionId']);
+  }
+  await chrome.storage.sync.set({ serverUrl: url });
+}
 
 function getServerUrl() {
   return chrome.storage.sync.get(['serverUrl']).then((s) => s.serverUrl || DEFAULT_SERVER_URL);
@@ -109,7 +117,11 @@ async function request(path, { method = 'GET', body = null, auth = true, headers
     throw err;
   }
   const text = await res.text();
-  const data = text ? JSON.parse(text) : {};
+  let data = {};
+  try { data = text ? JSON.parse(text) : {}; } catch (e) {
+    // Un proxy o un error 5xx puede responder HTML.
+    if (res.ok) throw new Error('El servidor respondió con un formato inesperado.');
+  }
   if (!res.ok) {
     if (res.status === 401 && auth) {
       await chrome.storage.local.remove(['token', 'email', 'full_name', 'sessionId']);
@@ -123,7 +135,7 @@ async function request(path, { method = 'GET', body = null, auth = true, headers
 
 async function fetchAllEntries() {
   const entries = [];
-  let relPath = '/passwords/entries/';
+  let relPath = '/passwords/entries/?page_size=100';
   while (relPath) {
     const data = await request(relPath);
     entries.push(...(data.results || []));
@@ -155,9 +167,10 @@ function originOf(url) {
 
 function matchesHost(entryUrl, hostname) {
   if (!entryUrl || !hostname) return false;
-  const h = hostOf(entryUrl).toLowerCase();
+  const h = hostOf(entryUrl).replace(/^www\./, '').toLowerCase();
   const base = hostname.replace(/^www\./, '').toLowerCase();
-  return h === hostname.toLowerCase() || h === base || h.endsWith('.' + base);
+  if (!h) return false;
+  return h === base || h.endsWith('.' + base) || base.endsWith('.' + h);
 }
 
 // ---------- Acciones ----------
@@ -192,7 +205,7 @@ async function doLogout() {
   await chrome.storage.local.remove(['token', 'email', 'full_name', 'sessionId']);
   await chrome.action.setBadgeText({ text: '' });
   await applyStateIcon(false);
-  try { chrome.runtime.sendMessage({ type: 'sessionChanged', loggedIn: false }); } catch (e) { /* ignore */ }
+  chrome.runtime.sendMessage({ type: 'sessionChanged', loggedIn: false }).catch(() => {});
   return { ok: true };
 }
 
@@ -206,7 +219,9 @@ async function getStatus() {
       if (login.ok) result = { ok: true, loggedIn: true, email: login.email, serverUrl };
       else result = { ok: true, loggedIn: false, serverUrl };
     } catch (e) {
-      result = { ok: true, loggedIn: false, serverError: e.message, serverUrl };
+      result = { ok: true, loggedIn: false, serverUrl };
+      // 401 es una sesión web vencida: basta con volver a iniciar sesión.
+      if (e.status !== 401) result.serverError = e.message;
     }
   } else {
     // Valida que el token siga vigente en el servidor (el logout web lo revoca).
@@ -250,7 +265,31 @@ async function checkSession() {
 chrome.alarms.create('sessionCheck', { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === 'sessionCheck') checkSession();
+  if (alarm.name === 'clipboardClear') clearClipboard();
 });
+
+// ---------- Limpieza del portapapeles ----------
+async function scheduleClipboardClear(text) {
+  await sessionSet({ clipboardText: text });
+  await chrome.alarms.create('clipboardClear', { delayInMinutes: 0.5 });
+  return { ok: true };
+}
+
+async function clearClipboard() {
+  const { clipboardText } = await sessionGet(['clipboardText']);
+  await sessionRemove(['clipboardText']);
+  if (!clipboardText || !chrome.offscreen) return;
+  await chrome.offscreen.createDocument({
+    url: 'offscreen/clipboard.html',
+    reasons: ['CLIPBOARD'],
+    justification: 'Borrar del portapapeles la contraseña copiada.',
+  });
+  try {
+    await chrome.runtime.sendMessage({ type: 'offscreenClearClipboard', text: clipboardText });
+  } finally {
+    await chrome.offscreen.closeDocument();
+  }
+}
 
 async function getEntries(hostname) {
   const all = await fetchAllEntries();
@@ -276,9 +315,13 @@ async function saveEntry(entry, hostname, options) {
   // "Añadir acceso" manual siempre crea un registro nuevo.
   if (opts.mergeByUrl) {
     const all = await fetchAllEntries();
-    const sameUrl = all.find((e) => e.url && e.url.split('?')[0] === (entry.url || '').split('?')[0]);
-    if (sameUrl) {
-      const data = await request('/passwords/entries/' + sameUrl.id + '/', { method: 'PATCH', body });
+    const sameUrl = all.filter((e) => !e.shared_by_email && e.url && e.url.split('?')[0] === (entry.url || '').split('?')[0]);
+    const username = (entry.username || '').trim().toLowerCase();
+    for (const e of sameUrl) {
+      const { entry: saved } = await getEntry(e.id);
+      if ((saved.username || '').trim().toLowerCase() !== username) continue;
+      // Solo la contraseña: el nombre y las notas guardados se conservan.
+      const data = await request('/passwords/entries/' + e.id + '/', { method: 'PATCH', body: { password: entry.password } });
       return { ok: true, updated: true, entry: data };
     }
   }
@@ -303,7 +346,7 @@ async function removeTotp(id) {
 async function base32Decode(secret) {
   const b32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
   let bits = '';
-  for (const ch of (secret || '').toUpperCase()) {
+  for (const ch of (secret || '').toUpperCase().replace(/[\s=]/g, '')) {
     const v = b32.indexOf(ch);
     if (v < 0) return null;
     bits += v.toString(2).padStart(5, '0');
@@ -331,14 +374,8 @@ async function totpCodeFor(secret, counter) {
 }
 
 async function generateCurrentTotp(secret) {
-  const step = 30;
-  const now = Math.floor(Date.now() / 1000);
-  for (let i = -1; i <= 1; i++) {
-    const code = await totpCodeFor(secret, Math.floor(now / step) + i);
-    if (code !== null) {
-      return { ok: true, code, valid: i === 0 };
-    }
-  }
+  const code = await totpCodeFor(secret, Math.floor(Date.now() / 30000));
+  if (code !== null) return { ok: true, code };
   return { ok: false, error: 'No se pudo calcular el código 2FA del secreto.' };
 }
 
@@ -400,11 +437,18 @@ async function autoSetupTotp(entryId) {
   }
   const secret = s.pendingQrSecret;
   const gen = await generateCurrentTotp(secret);
-  if (!gen.ok) throw new Error(gen.error);
-  const data = await request('/passwords/entries/' + entryId + '/verify_totp/', {
-    method: 'POST',
-    body: { secret, code: gen.code },
-  });
+  let data;
+  try {
+    if (!gen.ok) throw new Error(gen.error);
+    data = await request('/passwords/entries/' + entryId + '/verify_totp/', {
+      method: 'POST',
+      body: { secret, code: gen.code },
+    });
+  } catch (e) {
+    // Un QR rechazado no se reintenta en cada apertura; un fallo de red sí.
+    if (!e.network) await clearPendingQr();
+    throw e;
+  }
   await clearPendingQr();
   return { ok: true, entry: data, code: gen.code };
 }
@@ -503,7 +547,8 @@ async function saveDetected(tabId, data) {
     if (await isDuplicateCredentials(data)) return { ok: true, skipped: true };
   }
 
-  await chrome.storage.local.set({ pendingSave: { tabId, ...data } });
+  // En memoria: la contraseña detectada no debe quedar escrita en disco.
+  await sessionSet({ pendingSave: { tabId, ...data } });
   await chrome.action.setBadgeText({ tabId, text: 'G' });
   await showSaveNotification(tabId, data);
   return { ok: true };
@@ -534,7 +579,7 @@ async function showSaveNotification(tabId, data) {
 chrome.notifications.onButtonClicked.addListener(async (notifId, buttonIndex) => {
   if (!notifId || !notifId.startsWith(SAVE_NOTIF_PREFIX)) return;
   const tabId = Number(notifId.replace(SAVE_NOTIF_PREFIX, ''));
-  const s = await chrome.storage.local.get(['pendingSave']);
+  const s = await sessionGet(['pendingSave']);
   const p = s.pendingSave;
   if (p && p.tabId === tabId) {
     if (buttonIndex === 0) {
@@ -562,16 +607,16 @@ chrome.notifications.onButtonClicked.addListener(async (notifId, buttonIndex) =>
 });
 
 async function getPendingSave(tabId) {
-  const s = await chrome.storage.local.get(['pendingSave']);
+  const s = await sessionGet(['pendingSave']);
   const p = s.pendingSave;
   if (p && p.tabId === tabId) return { ok: true, pending: p };
   return { ok: true, pending: null };
 }
 
 async function clearPendingSave(tabId) {
-  const s = await chrome.storage.local.get(['pendingSave']);
+  const s = await sessionGet(['pendingSave']);
   if (s.pendingSave && s.pendingSave.tabId === tabId) {
-    await chrome.storage.local.remove(['pendingSave']);
+    await sessionRemove(['pendingSave']);
     await chrome.action.setBadgeText({ tabId, text: '' });
   }
   try { await chrome.notifications.clear(SAVE_NOTIF_PREFIX + tabId); } catch (e) { /* ignore */ }
@@ -579,18 +624,28 @@ async function clearPendingSave(tabId) {
 }
 
 // ---------- Relleno ----------
-async function injectContent(tabId) {
+async function sendToFrame(tabId, frameId, msg) {
   try {
-    await chrome.tabs.sendMessage(tabId, { type: 'ping' });
-    return true;
+    return await chrome.tabs.sendMessage(tabId, msg, { frameId });
   } catch (e) {
-    try {
-      await chrome.scripting.executeScript({ target: { tabId }, files: ['content/content.js'] });
-      return true;
-    } catch (e2) {
-      return false;
-    }
+    await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, files: ['content/content.js'] });
+    return chrome.tabs.sendMessage(tabId, msg, { frameId });
   }
+}
+
+// Marco donde rellenar: la página, o un iframe solo si es del sitio guardado
+// (un iframe de otro dominio nunca recibe la contraseña).
+async function findLoginFrame(tabId, entryUrl) {
+  const frames = await chrome.scripting.executeScript({
+    target: { tabId, allFrames: true },
+    func: () => ({
+      host: location.hostname,
+      hasPassword: [...document.querySelectorAll('input[type="password"]')].some((i) => i.offsetParent !== null),
+    }),
+  });
+  const ready = frames.filter((f) => f.result && f.result.hasPassword);
+  const frame = ready.find((f) => f.frameId === 0) || ready.find((f) => matchesHost(entryUrl, f.result.host));
+  return frame ? frame.frameId : null;
 }
 
 async function fillEntry(tabId, entryId) {
@@ -598,24 +653,29 @@ async function fillEntry(tabId, entryId) {
   const entry = detail.entry;
   const target = entry.url && /^https?:/i.test(entry.url) ? entry.url : '';
   if (target) {
-    try {
-      const tab = await chrome.tabs.get(tabId);
-      const currentUrl = (tab.url || '').split('#')[0];
-      if (currentUrl !== target.split('#')[0]) {
-        await chrome.tabs.update(tabId, { url: target });
-        await waitForTabLoad(tabId);
-      }
-    } catch (e) { /* ignore navigation errors */ }
+    const page = (url) => (url || '').split(/[?#]/)[0];
+    const tab = await chrome.tabs.get(tabId);
+    if (page(tab.url) !== page(target)) {
+      // Si no se puede navegar se aborta: no se rellena en la página equivocada.
+      await chrome.tabs.update(tabId, { url: target });
+      await waitForTabLoad(tabId);
+    }
   }
-  const ok = await injectContent(tabId);
-  if (!ok) throw new Error('No se pudo inyectar en la página.');
-  await chrome.tabs.sendMessage(tabId, {
-    type: 'fill',
-    username: entry.username || '',
-    password: entry.password || '',
-    totp: entry.totp || '',
-  });
-  return { ok: true };
+  // Muchos sitios dibujan el formulario después de terminar la carga.
+  for (let i = 0; i < 10; i++) {
+    const frameId = await findLoginFrame(tabId, entry.url);
+    if (frameId !== null) {
+      const res = await sendToFrame(tabId, frameId, {
+        type: 'fill',
+        username: entry.username || '',
+        password: entry.password || '',
+        totp: entry.totp || '',
+      });
+      if (res && res.ok) return { ok: true };
+    }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  throw new Error('No se encontró un campo de contraseña en la página.');
 }
 
 function waitForTabLoad(tabId) {
@@ -636,25 +696,13 @@ function waitForTabLoad(tabId) {
 }
 
 // ---------- Generador ----------
-const GENERATOR_WORDS = [
-  'alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf',
-  'hotel', 'india', 'juliett', 'kilo', 'lima', 'mike', 'november',
-  'oscar', 'papa', 'quebec', 'romeo', 'sierra', 'tango', 'uniform',
-  'victor', 'whiskey', 'xray', 'yankee', 'zulu',
-  'cloud', 'storm', 'river', 'mountain', 'forest', 'ocean', 'desert',
-  'eagle', 'hawk', 'wolf', 'bear', 'falcon', 'phoenix', 'dragon',
-  'ruby', 'sapphire', 'emerald', 'diamond', 'amber', 'jade', 'opal',
-  'crimson', 'azure', 'golden', 'silver', 'bronze', 'ivory', 'violet',
-];
-
 function localGenerate(opts = {}) {
   if (opts.passphrase) {
     const n = Math.min(10, Math.max(2, opts.num_words || 4));
-    const rnd = new Uint32Array(n);
-    crypto.getRandomValues(rnd);
-    const out = [];
-    for (let i = 0; i < n; i++) out.push(GENERATOR_WORDS[rnd[i] % GENERATOR_WORDS.length]);
-    return out.join('-');
+    // Mismo formato que el servidor: 3 sílabas inventadas por palabra.
+    const rnd = crypto.getRandomValues(new Uint32Array(n * 6));
+    const letters = [...rnd].map((r, i) => (i % 2 ? 'aeiou' : 'bcdfglmnprstvz').charAt(r % (i % 2 ? 5 : 14)));
+    return letters.join('').match(/.{6}/g).join('-');
   }
   const length = Math.min(128, Math.max(1, opts.length || 24));
   let sets = [];
@@ -772,9 +820,10 @@ async function handle(msg, sender) {
       return { ok: true };
     case 'generatePassword': return generatePassword(msg.opts || {});
     case 'sharePassword': return sharePassword(msg.data || {});
+    case 'scheduleClipboardClear': return scheduleClipboardClear(msg.text);
     case 'testConnection': return testConnection();
     case 'getServerUrl': return { ok: true, serverUrl: await getServerUrl() };
-    case 'setServerUrl': await chrome.storage.sync.set({ serverUrl: msg.serverUrl }); return { ok: true };
+    case 'setServerUrl': await setServerUrl(msg.serverUrl); return { ok: true };
     default: throw new Error('Mensaje desconocido: ' + msg.type);
   }
 }

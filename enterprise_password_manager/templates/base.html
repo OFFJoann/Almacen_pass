@@ -63,7 +63,7 @@
         <div class="modal-dialog modal-dialog-centered modal-sm">
             <div class="modal-content">
                 <div class="modal-body text-center py-4">
-                    <i class="bi bi-check-circle-fill text-success" style="font-size:2.6rem;"></i>
+                    <i id="successModalIcon" class="bi bi-check-circle-fill text-success" style="font-size:2.6rem;"></i>
                     <p class="mt-3 mb-0" id="successModalBody"></p>
                 </div>
                 <div class="modal-footer border-0 justify-content-center pt-0">
@@ -179,6 +179,13 @@
         });
         let _successOnClose = null;
         function ticoSuccess(message, onClose) {
+            _showResult('bi-check-circle-fill text-success', message, onClose);
+        }
+        function ticoError(message, onClose) {
+            _showResult('bi-x-circle-fill text-danger', message, onClose);
+        }
+        function _showResult(icon, message, onClose) {
+            document.getElementById('successModalIcon').className = 'bi ' + icon;
             document.getElementById('successModalBody').textContent = message;
             _successOnClose = typeof onClose === 'function' ? onClose : null;
             new bootstrap.Modal(document.getElementById('successModal')).show();

@@ -17,6 +17,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_POST
+from django.db import transaction
 from django.db.models import Q, Count, F
 from apps.secrets.models import Secret, SecretShare
 from apps.notifications.models import Notification
@@ -27,7 +28,7 @@ from .models import (
 from .forms import (PasswordEntryForm, FolderForm, CategoryForm, TagForm,
                      ShareForm, ShareRequestForm, TransferOwnershipForm,
                      ImportForm, ExportForm)
-from .encryption import generate_password, generate_passphrase, calculate_entropy, password_strength, strength_percentage
+from .encryption import generate_password, generate_passphrase, passphrase_entropy, calculate_entropy, password_strength, strength_percentage
 from apps.mailer.services import domain_from_url
 from urllib.parse import urlparse
 
@@ -71,14 +72,12 @@ def _accessible_entries(user):
     Usa Subquery/Exists en lugar de joins con DISTINCT para evitar el
     escalamiento por la relación shares/grupos."""
     from django.db.models import Exists, OuterRef
-    shared_user = Share.objects.filter(
+    active_shares = Share.objects.filter(
+        Q(expires_at__isnull=True) | Q(expires_at__gt=timezone.now()),
         entry_id=OuterRef('pk'), is_revoked=False,
-        shared_with_user=user,
     )
-    shared_group = Share.objects.filter(
-        entry_id=OuterRef('pk'), is_revoked=False,
-        shared_with_group__members=user,
-    )
+    shared_user = active_shares.filter(shared_with_user=user)
+    shared_group = active_shares.filter(shared_with_group__members=user)
     return PasswordEntry.objects.filter(
         is_deleted=False, is_obsolete=False,
     ).filter(
@@ -1181,11 +1180,11 @@ def password_generator(request):
 
     if passphrase:
         password = generate_passphrase(num_words)
+        entropy = passphrase_entropy(num_words)
     else:
         password = generate_password(length, use_upper, use_lower, use_digits,
                                       use_symbols, exclude_similar, exclude_ambiguous)
-
-    entropy = calculate_entropy(password)
+        entropy = calculate_entropy(password)
 
     return JsonResponse({
         'password': password,
@@ -1229,6 +1228,45 @@ def _parse_rf_cell(cell):
     return [(key, value)] if key and value else []
 
 
+class ImportFileError(ValueError):
+    """Problema del archivo importado cuyo mensaje se muestra al usuario."""
+
+
+def _decode_csv(raw):
+    """UTF-8 (con o sin BOM) o la codificación que usa Excel en Windows."""
+    try:
+        return raw.decode('utf-8-sig')
+    except UnicodeDecodeError:
+        return raw.decode('cp1252')
+
+
+def _parse_keeper_csv(raw):
+    """Lee un CSV de Keeper (Nombre, Usuario, Clave, Link) separado por
+    tabulador, coma o punto y coma, en UTF-8 o en la codificación de Excel."""
+    text = _decode_csv(raw)
+    header = text.split('\n', 1)[0]
+    delimiter = max('\t;,', key=header.count)
+    reader = csv.DictReader(io.StringIO(text, newline=''), delimiter=delimiter)
+    reader.fieldnames = [(h or '').strip().lower() for h in reader.fieldnames or []]
+    missing = [c for c in ('nombre', 'usuario', 'clave', 'link') if c not in reader.fieldnames]
+    if missing:
+        raise ImportFileError('El archivo de Keeper no tiene las columnas: ' + ', '.join(missing))
+
+    rows = []
+    for row in reader:
+        name, username, url = ((row[c] or '').strip() for c in ('nombre', 'usuario', 'link'))
+        password = row['clave'] or ''
+        if not (name or username or password):
+            continue
+        if url and not url.lower().startswith(('http://', 'https://')):
+            url = 'https://' + url
+        rows.append({
+            'name': (name or _norm_url_host(url) or username or 'Sin nombre')[:255],
+            'username': username, 'password': password, 'url': url,
+        })
+    return rows
+
+
 def _norm_url_host(url):
     try:
         host = urlparse(url).netloc.lower()
@@ -1247,179 +1285,243 @@ def _domain_user_from_note(note):
     return ''
 
 
-def _find_matching_entry(vault, url, username):
-    """Entrada del mismo sitio (host + usuario) para completar 2FA/datos."""
-    host = _norm_url_host(url)
-    if not host:
+def _find_totp_target(candidates, username, password, totp):
+    """Registro del mismo sitio al que le corresponde un 2FA importado.
+
+    Solo coincide si es claramente la misma cuenta; ante la duda devuelve None
+    y se crea un registro aparte, para no perder ni mezclar cuentas."""
+    from .encryption import password_hmac
+    if username:
+        same_user = [e for e in candidates if e.get_username().strip().lower() == username.lower()]
+        candidates = same_user or [e for e in candidates if not e.get_username()]
+    elif len(candidates) != 1:
         return None
-    candidates = list(
-        PasswordEntry.objects.filter(vault=vault, is_deleted=False, url__icontains=host)
-    )
-    uname = (username or '').strip().lower()
-    if uname:
-        for e in candidates:
-            if e.get_username().strip().lower() == uname:
-                return e
-    for e in candidates:
-        if not e.totp_secret_encrypted:
-            return e
-    return candidates[0] if candidates else None
+    for entry in candidates:
+        if password:
+            if entry.password_hmac:
+                if entry.password_hmac != password_hmac(password):
+                    continue
+            elif entry.get_password() not in ('', password):
+                continue
+        if entry.totp_secret_encrypted and entry.get_totp_secret() != totp:
+            continue
+        return entry
+    return None
+
+
+def _import_roboform(vault, raw):
+    """Importa el CSV de RoboForm. Devuelve (creados, actualizados, ya existentes)."""
+    # Las notas pueden superar el límite de 128 KB por campo del módulo csv.
+    csv.field_size_limit(50 * 1024 * 1024)
+    reader = csv.DictReader(io.StringIO(_decode_csv(raw), newline=''))
+    if not {'name', 'pwd', 'password'} & {(h or '').lower() for h in reader.fieldnames or []}:
+        raise ImportFileError('El archivo no parece un CSV de RoboForm: faltan las columnas Name y Pwd.')
+
+    by_host = {}
+    for entry in PasswordEntry.objects.filter(vault=vault, is_deleted=False, is_obsolete=False):
+        by_host.setdefault(_norm_url_host(entry.url), []).append(entry)
+
+    folders = {}
+
+    def folder_for(path):
+        parent = None
+        key = ()
+        for name in filter(None, (part.strip()[:255] for part in path.split('/'))):
+            key += (name,)
+            if key not in folders:
+                lookup = {'user': vault.user, 'name': name, 'parent': parent}
+                folders[key] = Folder.objects.filter(**lookup).first() or Folder.objects.create(**lookup)
+            parent = folders[key]
+        return parent
+
+    created = updated = existing_count = 0
+    for row in reader:
+        def field(*names):
+            return next((row[n] for n in names if row.get(n)), '')
+
+        name, url = field('Name', 'name').strip()[:255], field('Url', 'URL').strip()
+        username, password = field('Login', 'login').strip(), field('Pwd', 'Password', 'password')
+        notes, totp = field('Note', 'Notes', 'notes'), ''
+
+        # RfFieldsV2 puede venir en varias celdas (los excedentes quedan en la
+        # fila bajo la clave None de DictReader).
+        for cell in [field('RfFieldsV2', 'Rf_fields'), *(row.get(None) or [])]:
+            for key, value in _parse_rf_cell(cell):
+                key = key.lower()
+                if not username and ('user id' in key or key in ('login$', 'login')):
+                    username = value
+                elif not password and ('password$' in key or 'pwd$' in key or key == 'password'):
+                    password = value
+                elif 'totp' in key:
+                    totp = value
+        username = username or _domain_user_from_note(notes)
+        if not (name or username or password):
+            continue
+
+        host = _norm_url_host(url)
+        same_site = by_host.setdefault(host, []) if host else []
+        # RoboForm puede exportar el 2FA en una fila aparte de su cuenta.
+        match = _find_totp_target(same_site, username, password, totp) if totp else None
+        if match:
+            changed = False
+            if not match.totp_secret_encrypted:
+                match.set_totp_secret(totp)
+                changed = True
+            if username and not match.get_username():
+                match.set_username(username)
+                changed = True
+            if password and not match.password_hmac and not match.get_password():
+                match.set_password(password)
+                changed = True
+            if changed:
+                match.save()
+                updated += 1
+            else:
+                existing_count += 1
+            continue
+
+        entry = PasswordEntry(
+            vault=vault, name=name or host or username or 'Sin nombre', url=url,
+            folder=folder_for(field('Folder', 'folder')),
+        )
+        entry.set_username(username)
+        if password:
+            entry.set_password(password)
+        entry.set_notes(notes)
+        entry.set_totp_secret(totp)
+        entry.save()
+        same_site.append(entry)
+        created += 1
+    return created, updated, existing_count
+
+
+def _import_entries(source, file, vault):
+    """Importa el archivo. Devuelve (creados, actualizados, ya existentes)."""
+    imported_count = 0
+    if source == 'csv':
+        reader = csv.DictReader(io.StringIO(_decode_csv(file.read())))
+        if not {'name', 'Name', 'password', 'Password'} & set(reader.fieldnames or []):
+            raise ImportFileError('El CSV debe tener las columnas name, username, password, url y notes.')
+        for row in reader:
+            entry = PasswordEntry(vault=vault)
+            entry.name = row.get('name', row.get('Name', ''))
+            entry.set_username(row.get('username', row.get('Username', '')))
+            entry.set_password(row.get('password', row.get('Password', '')))
+            entry.set_notes(row.get('notes', row.get('Notes', '')))
+            entry.url = row.get('url', row.get('URL', ''))
+            entry.save()
+            imported_count += 1
+
+    elif source == 'bitwarden':
+        data = json.loads(file.read().decode('utf-8'))
+        for item in data.get('items', []):
+            entry = PasswordEntry(vault=vault)
+            entry.name = item.get('name', '')
+            login_data = item.get('login') or {}
+            entry.set_username(login_data.get('username') or '')
+            entry.set_password(login_data.get('password') or '')
+            entry.set_notes(item.get('notes', ''))
+            entry.url = login_data.get('uris', [{}])[0].get('uri', '') if login_data.get('uris') else ''
+            entry.save()
+            imported_count += 1
+
+    elif source == 'keeper':
+        for row in _parse_keeper_csv(file.read()):
+            entry = PasswordEntry(vault=vault, name=row['name'], url=row['url'])
+            entry.set_username(row['username'])
+            entry.set_password(row['password'])
+            entry.save()
+            imported_count += 1
+
+    elif source == 'roboform':
+        return _import_roboform(vault, file.read())
+
+    elif source == 'keepass':
+        import xml.etree.ElementTree as ET
+        tree = ET.parse(file)
+        root = tree.getroot()
+        for entry_elem in root.findall('.//Entry'):
+            entry = PasswordEntry(vault=vault)
+            for string_elem in entry_elem.findall('String'):
+                key = string_elem.find('Key')
+                value = string_elem.find('Value')
+                if key is not None and value is not None:
+                    k = key.text.lower() if key.text else ''
+                    v = value.text or ''
+                    if k == 'title':
+                        entry.name = v
+                    elif k == 'username':
+                        entry.set_username(v)
+                    elif k == 'password':
+                        entry.set_password(v)
+                    elif k == 'notes':
+                        entry.set_notes(v)
+                    elif k == 'url':
+                        entry.url = v
+            if entry.name:
+                entry.save()
+                imported_count += 1
+
+    return imported_count, 0, 0
+
+
+def _import_error_reason(exc):
+    """Motivo comprensible, sin exponer detalles internos."""
+    from xml.etree.ElementTree import ParseError
+    if isinstance(exc, ImportFileError):
+        return str(exc)
+    if isinstance(exc, UnicodeDecodeError):
+        return 'La codificación del archivo no es válida. Guárdalo como UTF-8 e inténtalo de nuevo.'
+    if isinstance(exc, (json.JSONDecodeError, ParseError, csv.Error)):
+        return 'El archivo está dañado o no corresponde al origen elegido.'
+    return 'Ocurrió un error inesperado al procesar el archivo. Avisa a un administrador.'
 
 
 @login_required
 def import_passwords(request):
-    if request.method == 'POST':
-        form = ImportForm(request.POST, request.FILES)
-        if form.is_valid():
-            source = form.cleaned_data['source']
-            file = request.FILES['file']
-            vault, created = Vault.objects.get_or_create(user=request.user)
-            imported_count = 0
-            updated_count = 0
+    is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+    form = ImportForm(request.POST or None, request.FILES or None)
+    if request.method != 'POST' or (not form.is_valid() and not is_ajax):
+        return render(request, 'passwords/import.html', {'form': form})
+    if not form.is_valid():
+        return JsonResponse({'ok': False, 'message': 'Elige un origen y un archivo que no esté vacío.'}, status=400)
 
-            try:
-                if source == 'csv':
-                    decoded = file.read().decode('utf-8')
-                    reader = csv.DictReader(io.StringIO(decoded))
-                    for row in reader:
-                        entry = PasswordEntry(vault=vault)
-                        entry.name = row.get('name', row.get('Name', ''))
-                        entry.set_username(row.get('username', row.get('Username', '')))
-                        entry.set_password(row.get('password', row.get('Password', '')))
-                        entry.set_notes(row.get('notes', row.get('Notes', '')))
-                        entry.url = row.get('url', row.get('URL', ''))
-                        entry.save()
-                        imported_count += 1
+    from apps.audit.models import AuditLog
+    source = form.cleaned_data['source']
+    vault, created = Vault.objects.get_or_create(user=request.user)
+    try:
+        # Todo o nada: si algo falla se puede reintentar sin duplicar registros.
+        with transaction.atomic():
+            imported, updated, existing = _import_entries(source, form.cleaned_data['file'], vault)
+            if not (imported or updated or existing):
+                raise ImportFileError('No se encontraron registros en el archivo.')
+        ok = True
+        message = f'Importación completada. Contraseñas nuevas: {imported}.'
+        if updated:
+            message += f' Completadas con 2FA o datos que faltaban: {updated}.'
+        if existing:
+            message += f' Ya existían: {existing}.'
+        details = f'Imported {imported} passwords from {source}'
+    except Exception as e:
+        logger.exception(
+            'Error al importar contraseñas (origen=%s, usuario=%s)',
+            source, request.user.email,
+        )
+        ok = False
+        message = f'No se importó ningún registro. {_import_error_reason(e)}'
+        details = f'Import from {source} failed'
 
-                elif source == 'bitwarden':
-                    data = json.loads(file.read().decode('utf-8'))
-                    for item in data.get('items', []):
-                        entry = PasswordEntry(vault=vault)
-                        entry.name = item.get('name', '')
-                        login_data = item.get('login', {})
-                        entry.set_username(login_data.get('username', ''))
-                        entry.set_password(login_data.get('password', ''))
-                        entry.set_notes(item.get('notes', ''))
-                        entry.url = login_data.get('uris', [{}])[0].get('uri', '') if login_data.get('uris') else ''
-                        entry.save()
-                        imported_count += 1
-
-                elif source == 'roboform':
-                    decoded = file.read().decode('utf-8-sig')
-                    reader = csv.DictReader(io.StringIO(decoded))
-                    for row in reader:
-                        # RfFieldsV2 puede venir en varias celdas (los excedentes
-                        # quedan en la fila bajo la clave None de DictReader).
-                        rf_cells = []
-                        first = row.get('RfFieldsV2') or row.get('Rf_fields')
-                        if first:
-                            rf_cells.append(first)
-                        extra = row.get(None)
-                        if extra:
-                            rf_cells.extend(extra if isinstance(extra, (list, tuple)) else [extra])
-
-                        entry = PasswordEntry(vault=vault)
-                        entry.name = row.get('Name', row.get('name', ''))
-                        entry.url = row.get('Url', row.get('URL', ''))
-                        entry.set_username(row.get('Login', row.get('login', '')))
-                        entry.set_password(row.get('Pwd', row.get('Password', row.get('password', ''))))
-                        entry.set_notes(row.get('Note', row.get('Notes', row.get('notes', ''))))
-
-                        totp_value = ''
-                        for cell in rf_cells:
-                            for field_key, field_value in _parse_rf_cell(cell):
-                                k = (field_key or '').lower()
-                                if not entry.get_username() and ('user id' in k or k in ('login$', 'login')):
-                                    entry.set_username(field_value)
-                                elif not entry.get_password() and ('password$' in k or 'pwd$' in k or k == 'password'):
-                                    entry.set_password(field_value)
-                                elif 'totp' in k and field_value:
-                                    totp_value = field_value
-
-                        if not entry.get_username():
-                            entry.set_username(_domain_user_from_note(entry.get_notes()))
-
-                        # Si el sitio ya existe, se completa 2FA/usuarios faltantes
-                        # en la entrada actual en vez de crear un duplicado.
-                        existing = _find_matching_entry(vault, entry.url, entry.get_username()) if totp_value else None
-                        if existing:
-                            changed = False
-                            if totp_value and not existing.totp_secret_encrypted:
-                                existing.set_totp_secret(totp_value)
-                                changed = True
-                            if not existing.get_username() and entry.get_username():
-                                existing.set_username(entry.get_username())
-                                changed = True
-                            if not existing.get_password() and entry.get_password():
-                                existing.set_password(entry.get_password())
-                                changed = True
-                            if changed:
-                                existing.save()
-                                updated_count += 1
-                            continue
-
-                        if totp_value:
-                            entry.set_totp_secret(totp_value)
-
-                        if entry.name or entry.get_password() or entry.get_username():
-                            entry.save()
-                            imported_count += 1
-
-                elif source == 'keepass':
-                    import xml.etree.ElementTree as ET
-                    tree = ET.parse(file)
-                    root = tree.getroot()
-                    for entry_elem in root.findall('.//Entry'):
-                        entry = PasswordEntry(vault=vault)
-                        for string_elem in entry_elem.findall('String'):
-                            key = string_elem.find('Key')
-                            value = string_elem.find('Value')
-                            if key is not None and value is not None:
-                                k = key.text.lower() if key.text else ''
-                                v = value.text or ''
-                                if k == 'title':
-                                    entry.name = v
-                                elif k == 'username':
-                                    entry.set_username(v)
-                                elif k == 'password':
-                                    entry.set_password(v)
-                                elif k == 'notes':
-                                    entry.set_notes(v)
-                                elif k == 'url':
-                                    entry.url = v
-                        if entry.name:
-                            entry.save()
-                            imported_count += 1
-
-                from apps.audit.models import AuditLog
-                AuditLog.objects.create(
-                    user=request.user,
-                    action='PASSWORD_IMPORTED',
-                    details=f'Imported {imported_count} passwords from {source}',
-                    result='success',
-                    ip_address=request.META.get('REMOTE_ADDR', ''),
-                )
-
-                messages.success(
-                    request,
-                    _(
-                        f'Se importaron {imported_count} contraseñas'
-                        + (f' y se actualizaron {updated_count} con 2FA/datos faltantes' if updated_count else '')
-                        + ' exitosamente'
-                    ),
-                )
-            except Exception as e:
-                logger.exception(
-                    'Error al importar contraseñas (origen=%s, usuario=%s)',
-                    source, request.user.email,
-                )
-                messages.error(request, _(f'Error al importar: {str(e)}'))
-
-            return redirect('passwords:vault')
-    else:
-        form = ImportForm()
-
-    return render(request, 'passwords/import.html', {'form': form})
+    AuditLog.objects.create(
+        user=request.user,
+        action='PASSWORD_IMPORTED',
+        details=details,
+        result='success' if ok else 'failure',
+        ip_address=request.META.get('REMOTE_ADDR', ''),
+    )
+    if is_ajax:
+        return JsonResponse({'ok': ok, 'message': message}, status=200 if ok else 400)
+    (messages.success if ok else messages.error)(request, message)
+    return redirect('passwords:vault')
 
 
 @login_required
@@ -2084,11 +2186,13 @@ def user_dashboard(request):
     shares_given = Share.objects.filter(entry__vault=vault, is_revoked=False).count()
     shares_received = Share.objects.filter(
         Q(shared_with_user=request.user) | Q(shared_with_group__members=request.user),
+        Q(expires_at__isnull=True) | Q(expires_at__gt=now),
         is_revoked=False
     ).distinct().count()
 
     shared_to_me = Share.objects.filter(
         Q(shared_with_user=request.user) | Q(shared_with_group__members=request.user),
+        Q(expires_at__isnull=True) | Q(expires_at__gt=now),
         is_revoked=False,
         entry__is_deleted=False,
         entry__is_obsolete=False,

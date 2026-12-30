@@ -3,9 +3,10 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.authtoken.models import Token
-from rest_framework.authentication import TokenAuthentication
+from rest_framework.authentication import SessionAuthentication
 from django.contrib.auth import authenticate, login, logout
 from django.utils import timezone
+from .token_auth import SessionBoundTokenAuthentication
 from .utils import parse_user_agent, get_client_ip
 from apps.users.models import LoginHistory, ActiveSession
 
@@ -43,26 +44,10 @@ def api_logout(request):
     return Response({'success': True})
 
 
-@api_view(['POST'])
-@permission_classes([AllowAny])
-def api_mfa_verify(request):
-    from django.contrib.auth import get_user_model
-    import pyotp
-    User = get_user_model()
-    user_id = request.data.get('user_id')
-    code = request.data.get('code')
-    try:
-        user = User.objects.get(pk=user_id)
-        totp = pyotp.TOTP(user.mfa_secret)
-        if totp.verify(code):
-            login(request, user)
-            return Response({'success': True, 'email': user.email})
-        return Response({'error': 'Código inválido'}, status=status.HTTP_401_UNAUTHORIZED)
-    except User.DoesNotExist:
-        return Response({'error': 'Usuario no encontrado'}, status=status.HTTP_404_NOT_FOUND)
-
-
+# El token va primero para que un token revocado responda 401 y no 403:
+# la extensión usa ese 401 para saber que la sesión se cerró.
 @api_view(['GET'])
+@authentication_classes([SessionBoundTokenAuthentication, SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def api_me(request):
     user = request.user
@@ -77,51 +62,7 @@ def api_me(request):
 
 
 @api_view(['POST'])
-@authentication_classes([])
-@permission_classes([AllowAny])
-def api_token_login(request):
-    """Login para la extensión del navegador. Devuelve token si MFA no está activo."""
-    email = (request.data.get('email') or '').strip().lower()
-    password = request.data.get('password') or ''
-    user = authenticate(request, username=email, password=password)
-    if user is None:
-        return Response({'error': 'Credenciales inválidas'}, status=status.HTTP_401_UNAUTHORIZED)
-    if not user.is_active:
-        return Response({'error': 'Usuario inactivo'}, status=status.HTTP_403_FORBIDDEN)
-    if user.mfa_enabled:
-        return Response({'mfa_required': True, 'user_id': str(user.id)}, status=status.HTTP_200_OK)
-    token, _ = Token.objects.get_or_create(user=user)
-    _log_extension_login(request, user)
-    return Response({'token': token.key, 'email': user.email, 'full_name': user.full_name})
-
-
-@api_view(['POST'])
-@authentication_classes([])
-@permission_classes([AllowAny])
-def api_token_mfa_verify(request):
-    """Verifica el código TOTP y entrega el token (para usuarios con MFA)."""
-    import pyotp
-    from django.contrib.auth import get_user_model
-    from .utils import parse_user_agent, get_client_ip
-    from apps.users.models import LoginHistory, ActiveSession
-
-    User = get_user_model()
-    user_id = request.data.get('user_id')
-    code = request.data.get('code')
-    try:
-        user = User.objects.get(pk=user_id)
-    except User.DoesNotExist:
-        return Response({'error': 'Usuario no encontrado'}, status=status.HTTP_404_NOT_FOUND)
-    totp = pyotp.TOTP(user.mfa_secret)
-    if not totp.verify(code):
-        return Response({'error': 'Código inválido'}, status=status.HTTP_401_UNAUTHORIZED)
-    token, _ = Token.objects.get_or_create(user=user)
-    _log_extension_login(request, user)
-    return Response({'token': token.key, 'email': user.email, 'full_name': user.full_name})
-
-
-@api_view(['POST'])
-@authentication_classes([TokenAuthentication])
+@authentication_classes([SessionBoundTokenAuthentication])
 @permission_classes([IsAuthenticated])
 def api_token_logout(request):
     token = getattr(request.auth, 'delete', None)
@@ -169,15 +110,17 @@ def api_token_from_session(request):
         return Response({'error': 'Sesión no válida'}, status=status.HTTP_401_UNAUTHORIZED)
     if not user.is_active:
         return Response({'error': 'Usuario inactivo'}, status=status.HTTP_403_FORBIDDEN)
+    session = ActiveSession.objects.filter(
+        user=user, session_key=session_key, expires_at__gt=timezone.now(),
+    ).first()
+    if session is None:
+        return Response({'error': 'Sesión no válida'}, status=status.HTTP_401_UNAUTHORIZED)
+    if not session.is_trusted:
+        return Response(
+            {'error': 'Dispositivo pendiente de aprobación por un administrador.', 'code': 'device_pending'},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    # Un token de una sesión anterior no revive con la nueva.
+    Token.objects.filter(user=user, created__lt=session.started_at).delete()
     token, _ = Token.objects.get_or_create(user=user)
     return Response({'token': token.key, 'email': user.email, 'full_name': user.full_name})
-
-
-def _log_extension_login(request, user):
-    from .utils import parse_user_agent, get_client_ip
-    user_agent = request.META.get('HTTP_USER_AGENT', '')
-    parsed = parse_user_agent(user_agent)
-    ip = get_client_ip(request)
-    LoginHistory.objects.create(user=user, ip_address=ip, user_agent=user_agent,
-                                 browser='Extensión', os=parsed['os'], device='Chrome',
-                                 success=True, session_key='extension')

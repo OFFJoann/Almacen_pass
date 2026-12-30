@@ -221,6 +221,7 @@ class ImportForm(forms.Form):
         ('bitwarden', _('Bitwarden')),
         ('keepass', _('KeePass')),
         ('roboform', _('RoboForm')),
+        ('keeper', _('Keeper')),
         ('csv', _('CSV')),
     ]
     source = forms.ChoiceField(

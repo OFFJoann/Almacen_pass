@@ -2,8 +2,9 @@ from rest_framework import viewsets, permissions, status, decorators
 from rest_framework.decorators import api_view, permission_classes, action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.exceptions import PermissionDenied
-from rest_framework.authentication import TokenAuthentication
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
+from apps.authentication.token_auth import SessionBoundTokenAuthentication
 from django.db.models import Q
 from django.utils import timezone
 from django.urls import reverse
@@ -15,12 +16,19 @@ from .serializers import (
     FolderSerializer, CategorySerializer, TagSerializer,
     ShareSerializer, VaultSerializer
 )
-from .encryption import generate_password, generate_passphrase, calculate_entropy
+from .encryption import generate_password, generate_passphrase, passphrase_entropy, calculate_entropy
+
+
+class EntryPagination(PageNumberPagination):
+    page_size = 25
+    page_size_query_param = 'page_size'
+    max_page_size = 100
 
 
 class PasswordEntryViewSet(viewsets.ModelViewSet):
+    pagination_class = EntryPagination
     permission_classes = [IsAuthenticated]
-    authentication_classes = [TokenAuthentication]
+    authentication_classes = [SessionBoundTokenAuthentication]
 
     def get_queryset(self):
         vault, _ = Vault.objects.get_or_create(user=self.request.user)
@@ -43,7 +51,7 @@ class PasswordEntryViewSet(viewsets.ModelViewSet):
             qs = qs.filter(category_id=category)
         if search:
             qs = qs.filter(name__icontains=search)
-        return qs.distinct()
+        return qs.select_related('vault').distinct()
 
     def get_serializer_class(self):
         if self.action == 'list':
@@ -63,6 +71,16 @@ class PasswordEntryViewSet(viewsets.ModelViewSet):
             raise PermissionDenied('No tienes permiso para editar este registro compartido.')
         entry = serializer.save()
         data = self.request.data
+        if 'password' in data and entry.password_encrypted and data.get('password', '') != entry.get_password():
+            PasswordHistory.objects.create(
+                entry=entry,
+                password_encrypted=entry.password_encrypted,
+                password_nonce=entry.password_nonce,
+                password_salt=entry.password_salt,
+                changed_by=self.request.user,
+                changes_summary='Contraseña',
+            )
+            entry.version += 1
         if 'username' in data:
             entry.set_username(data.get('username', ''))
         if 'password' in data:
@@ -216,11 +234,11 @@ def api_generate_password(request):
 
     if passphrase:
         password = generate_passphrase(num_words)
+        entropy = passphrase_entropy(num_words)
     else:
         password = generate_password(length, use_upper, use_lower, use_digits,
                                       use_symbols, exclude_similar, exclude_ambiguous)
-
-    entropy = calculate_entropy(password)
+        entropy = calculate_entropy(password)
 
     return Response({'password': password, 'entropy': entropy})
 
@@ -229,7 +247,7 @@ def api_generate_password(request):
 @permission_classes([IsAuthenticated])
 def api_share_password(request):
     """Crea una contraseña compartida por enlace público temporal (máx. 7 días)
-    vía API (TokenAuthentication), igual que el modal de la web."""
+    vía API (token de la extensión), igual que el modal de la web."""
     password = (request.data.get('password') or '').strip()
     if not password:
         return Response(

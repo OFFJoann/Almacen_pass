@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "TICO BOX - Gestor de Contraseñas",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Extensión oficial de TICO BOX. Autocompleta, guarda y genera contraseñas desde tu navegador.",
-  "permissions": ["storage", "tabs", "scripting", "activeTab", "cookies", "notifications", "alarms", "clipboardWrite"],
+  "permissions": ["storage", "tabs", "scripting", "activeTab", "cookies", "notifications", "alarms", "clipboardWrite", "clipboardRead", "offscreen"],
   "host_permissions": ["<all_urls>"],
   "background": {
     "service_worker": "background.js"
@@ -28,7 +28,7 @@
       "matches": ["http://*/*", "https://*/*"],
       "js": ["content/content.js"],
       "run_at": "document_idle",
-      "all_frames": false
+      "all_frames": true
     }
   ]
 }
